@@ -1,263 +1,1430 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="en">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>BriefReady</title>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible:wght@400;700&display=swap">
-<style>
-:root{--bg:#f2f4f3;--sf:#fff;--ink:#16212b;--mut:#4d5b68;--ln:#d3dae0;--c:#0a7556;--cb:#dff3ea;--u:#945600;--ub:#fcefd2;--m:#5a4bb0;--mb:#ece9fa;--ac:#16212b;--acf:#fff;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
-@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#0f151b;--sf:#18212a;--ink:#e8eef3;--mut:#a3b3c0;--ln:#2b3946;--c:#5fd3a8;--cb:#12362b;--u:#f0b550;--ub:#3a2c10;--m:#b7a9ff;--mb:#2a2550;--ac:#e8eef3;--acf:#0f151b}}
-:root[data-theme="dark"]{--bg:#0f151b;--sf:#18212a;--ink:#e8eef3;--mut:#a3b3c0;--ln:#2b3946;--c:#5fd3a8;--cb:#12362b;--u:#f0b550;--ub:#3a2c10;--m:#b7a9ff;--mb:#2a2550;--ac:#e8eef3;--acf:#0f151b}
-html{scroll-padding-top:env(safe-area-inset-top,0px)}
-*{box-sizing:border-box}
-body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "Atkinson Hyperlegible",system-ui,-apple-system,"Segoe UI",sans-serif}
-button,input,textarea{font:inherit;color:inherit}
-:focus-visible{outline:3px solid var(--ac);outline-offset:2px}
-header{display:flex;align-items:center;gap:12px;padding:14px 20px;border-bottom:1px solid var(--ln);flex-wrap:wrap}
-header h1{font-size:20px;margin:0}
-header p{margin:0;color:var(--mut);flex:1;min-width:200px}
-.btn{background:var(--sf);border:1px solid var(--ln);border-radius:8px;padding:7px 12px;cursor:pointer}
-.btn.pri{background:var(--ac);color:var(--acf);border-color:var(--ac);font-weight:700}
-main{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,7fr);gap:16px;padding:16px 20px;max-width:1280px;margin:auto}
-@media(max-width:900px){main{grid-template-columns:1fr}.src{position:static!important;max-height:none!important}}
-.panel{background:var(--sf);border:1px solid var(--ln);border-radius:10px}
-.src{position:sticky;top:12px;align-self:start;max-height:calc(100vh - 24px);overflow:auto}
-.ph{padding:12px 16px;border-bottom:1px solid var(--ln);font-weight:700}
-.legend{display:flex;gap:14px;flex-wrap:wrap;padding:8px 16px;font-size:14px;color:var(--mut);border-bottom:1px solid var(--ln)}
-#text{white-space:pre-wrap;padding:14px 16px;margin:0;font-size:17px;line-height:1.75}
-mark{background:var(--cb);color:var(--ink);border-bottom:2px solid var(--c);border-radius:2px;cursor:pointer;padding:0 1px}
-mark.u{background:var(--ub);border-bottom:2px dashed var(--u)}
-.fl{animation:fl 1.2s}
-@keyframes fl{0%,60%{outline:3px solid var(--ac)}100%{outline-color:transparent}}
-@media(prefers-reduced-motion:reduce){.fl{animation:none;outline:3px solid var(--ac)}}
-.proof{display:flex;align-items:center;gap:12px;flex-wrap:wrap;padding:12px 16px;margin-bottom:12px}
-.proof b{font-size:17px}.proof small{color:var(--mut);flex-basis:100%}
-.sp{flex:1}
-#log{display:none;margin:0 0 12px;padding:14px 16px;font-size:15px}
-#log.on{display:block}#log ol{margin:6px 0 0;padding-left:20px}
-code{background:var(--bg);padding:1px 5px;border-radius:4px}
-.tabs{display:flex;gap:4px;padding:8px 8px 0;border-bottom:1px solid var(--ln);flex-wrap:wrap}
-.tab{border:0;background:none;padding:9px 12px;cursor:pointer;border-bottom:3px solid transparent;color:var(--mut)}
-.tab[aria-selected=true]{color:var(--ink);border-color:var(--ac);font-weight:700}
-.pane{padding:14px 16px}
-.chips{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px}
-.chip{border:1px solid var(--ln);background:var(--sf);border-radius:99px;padding:4px 12px;cursor:pointer}
-.chip[aria-pressed=true]{background:var(--ac);color:var(--acf);border-color:var(--ac)}
-.it{display:flex;gap:10px;padding:10px 0;border-top:1px solid var(--ln);align-items:flex-start}
-.it:first-child{border-top:0}
-.tag{flex:none;min-width:98px;font-weight:700;font-size:14px;padding:2px 8px;border-radius:6px;text-align:center}
-.tag.C{color:var(--c);background:var(--cb)}.tag.U{color:var(--u);background:var(--ub)}.tag.M{color:var(--m);background:var(--mb)}
-.it .b{flex:1;min-width:0}.cat{color:var(--mut);font-size:14px}
-.q{display:inline-block;margin-top:4px;border:1px solid var(--ln);background:var(--bg);border-radius:6px;padding:1px 8px;cursor:pointer;font-size:14px;text-align:left}
-.badge{font-size:13px;color:var(--m);border:1px solid var(--m);border-radius:6px;padding:0 6px;margin-left:6px}
-.row{display:grid;grid-template-columns:150px 1fr auto;gap:8px;align-items:center;margin-bottom:8px}
-@media(max-width:600px){.row{grid-template-columns:1fr}}
-.row label{color:var(--mut);font-size:14px}
-.row input{width:100%;border:1px solid var(--ln);background:var(--bg);border-radius:6px;padding:7px 10px}
-.row input.tbc{border:1px dashed var(--u);background:var(--ub);color:var(--u);font-weight:700}
-.chk{display:flex;gap:10px;align-items:flex-start;padding:8px 0;border-top:1px solid var(--ln)}
-.chk input{margin-top:6px;width:18px;height:18px;flex:none}
-.grp{margin:12px 0 4px;font-weight:700}.grp small{font-weight:400;color:var(--mut);margin-left:6px}
-.qq{display:flex;gap:10px;align-items:flex-start;padding:8px 0;border-top:1px solid var(--ln)}
-.qq input{margin-top:6px;width:18px;height:18px;flex:none}
-.bar{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:12px}
-textarea{width:100%;min-height:150px;margin-top:10px;border:1px solid var(--ln);background:var(--bg);border-radius:8px;padding:10px}
-.note{color:var(--mut);font-size:14px;margin:8px 0 0}
-#toast{position:fixed;bottom:calc(16px + env(safe-area-inset-bottom,0px));left:50%;transform:translateX(-50%);background:var(--ac);color:var(--acf);padding:8px 16px;border-radius:8px;opacity:0;pointer-events:none}
-#toast.on{opacity:1}
-</style>
-</head>
-<body>
-<header>
-  <h1>BriefReady</h1>
-  <p>Turn vague client messages into honest briefs, proven by exact quotes.</p>
-  <button class="btn" id="theme" aria-label="Toggle light or dark theme">Theme</button>
-</header>
-<main>
-  <section class="panel src" aria-label="Source client message">
-    <div class="ph">Source client message</div>
-    <div class="legend"><span><mark>✓ Confirmed</mark></span><span><mark class="u">⚠ Unclear</mark></span><span>Select a highlight to see its item</span></div>
-    <p id="text"></p>
-  </section>
-  <section aria-label="Review">
-    <div class="panel proof" id="proof"></div>
-    <div class="panel" id="log" aria-live="polite"></div>
-    <div class="panel">
-      <div class="tabs" role="tablist" id="tabs"></div>
-      <div class="pane" id="p-review"></div>
-      <div class="pane" id="p-brief" hidden></div>
-      <div class="pane" id="p-check" hidden></div>
-      <div class="pane" id="p-ques" hidden></div>
-    </div>
-  </section>
-</main>
-<div id="toast" role="status"></div>
-<script>
-const T = "Hi team,\n\nWe’re launching our specialty coffee roastery “Roast & Co.” in Portland and need a 5-page Shopify storefront with a monthly subscription flow and an About Us story page.\n\nOur target launch is October 18 so we’re live before the holiday market. Budget is capped at $4,500, and our internal designer will supply Figma files and product photos by next Tuesday.\n\nWe want it to feel premium and load fast on mobile. Can you share next steps soon?\n\nBest,\nMaya Lin\nOperations Lead, Roast & Co.";
-// Mock extractor output. Item 99 is a deliberate hallucination to show the verifier working.
-const raw = [
- {id:1,l:'C',cat:'Platform and size',txt:'Shopify storefront, 5 pages',q:'5-page Shopify storefront'},
- {id:2,l:'C',cat:'Feature',txt:'Monthly subscription flow',q:'monthly subscription flow'},
- {id:3,l:'C',cat:'Page',txt:'About Us story page',q:'About Us story page'},
- {id:4,l:'C',cat:'Deadline',txt:'Target launch October 18',q:'target launch is October 18'},
- {id:5,l:'C',cat:'Budget',txt:'Budget capped at $4,500',q:'Budget is capped at $4,500'},
- {id:6,l:'C',cat:'Client provides',txt:'Figma files, from the client’s internal designer',q:'internal designer will supply Figma files'},
- {id:7,l:'C',cat:'Client provides',txt:'Product photos',q:'product photos'},
- {id:8,l:'U',cat:'Date',txt:'“Next Tuesday” is relative to an unknown date',q:'next Tuesday'},
- {id:9,l:'U',cat:'Vague term',txt:'What “premium” looks like is not defined',q:'feel premium'},
- {id:10,l:'U',cat:'Vague term',txt:'“Fast” on mobile has no target',q:'load fast on mobile'},
- {id:11,l:'U',cat:'Vague term',txt:'“Soon” has no date',q:'soon'},
- {id:12,l:'M',cat:'Scope',txt:'The other 4 pages are not named'},
- {id:13,l:'M',cat:'Content',txt:'Who writes the page copy'},
- {id:15,l:'M',cat:'Budget',txt:'Whether $4,500 covers Shopify plan and app fees'},
- {id:16,l:'M',cat:'Definition of done',txt:'Who approves the work as finished'},
- {id:99,l:'C',cat:'Tooling',txt:'Subscriptions run on Recharge',q:'uses Recharge for subscriptions'}
-];
-const Q = [
- {p:'must',re:1,t:'Which four pages besides About Us make up the 5-page site?',why:'Sets scope'},
- {p:'must',re:5,t:'Does the $4,500 budget include subscription tooling and store plan fees, or only the build?',why:'Sets price'},
- {p:'must',re:8,t:'What calendar date is “next Tuesday” for the Figma files and product photos?',why:'Blocks the timeline'},
- {p:'must',re:3,t:'Who will write the copy for the pages?',why:'Blocks the timeline'},
- {p:'nice',re:9,t:'What does “premium” mean to you? Are there sites you like?',why:'Aligns design'},
- {p:'nice',re:10,t:'What load time on mobile counts as “fast”?',why:'Makes it testable'},
- {p:'nice',re:11,t:'By when would you like next steps?',why:'Sets reply time'},
- {p:'nice',re:4,t:'Who signs off that the work is done for the October 18 launch?',why:'Defines done'}
-];
-const L={C:['✓','Confirmed'],U:['⚠','Unclear'],M:['○','Missing']};
-const $=s=>document.querySelector(s);
-const el=(t,c,x)=>{const e=document.createElement(t);if(c)e.className=c;if(x!=null)e.textContent=x;return e};
-const rm=matchMedia('(prefers-reduced-motion:reduce)').matches;
+  <head>
+    <meta charset="utf-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1, viewport-fit=cover"
+    />
+    <title>BriefReady</title>
+    <link
+      rel="stylesheet"
+      href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible:wght@400;700&display=swap"
+    />
+    <style>
+      :root {
+        --bg: #f2f4f3;
+        --sf: #fff;
+        --ink: #16212b;
+        --mut: #4d5b68;
+        --ln: #d3dae0;
+        --c: #0a7556;
+        --cb: #dff3ea;
+        --u: #945600;
+        --ub: #fcefd2;
+        --m: #5a4bb0;
+        --mb: #ece9fa;
+        --ac: #16212b;
+        --acf: #fff;
+        box-sizing: border-box;
+        padding-top: env(safe-area-inset-top, 0px);
+        padding-bottom: env(safe-area-inset-bottom, 0px);
+      }
+      @media (prefers-color-scheme: dark) {
+        :root:not([data-theme="light"]) {
+          --bg: #000000;
+          --sf: #000000;
+          --ink: #e8eef3;
+          --mut: #a3b3c0;
+          --ln: #2b3946;
+          --c: #5fd3a8;
+          --cb: #12362b;
+          --u: #f0b550;
+          --ub: #3a2c10;
+          --m: #b7a9ff;
+          --mb: #2a2550;
+          --ac: #e8eef3;
+          --acf: #0f151b;
+        }
+      }
+      :root[data-theme="dark"] {
+        --bg: #000000;
+        --sf: #000000;
+        --ink: #e8eef3;
+        --mut: #a3b3c0;
+        --ln: #2b3946;
+        --c: #5fd3a8;
+        --cb: #12362b;
+        --u: #f0b550;
+        --ub: #3a2c10;
+        --m: #b7a9ff;
+        --mb: #2a2550;
+        --ac: #e8eef3;
+        --acf: #0f151b;
+      }
+      html {
+        scroll-padding-top: env(safe-area-inset-top, 0px);
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        background: var(--bg);
+        color: var(--ink);
+        font:
+          16px/1.55 "Atkinson Hyperlegible",
+          system-ui,
+          -apple-system,
+          "Segoe UI",
+          sans-serif;
+      }
+      button,
+      input,
+      textarea {
+        font: inherit;
+        color: inherit;
+      }
+      :focus-visible {
+        outline: 3px solid var(--ac);
+        outline-offset: 2px;
+      }
+      header {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        padding: 14px 20px;
+        border-bottom: 1px solid var(--ln);
+        flex-wrap: wrap;
+      }
+      header h1 {
+        font-size: 20px;
+        margin: 0;
+      }
+      header p {
+        margin: 0;
+        color: var(--mut);
+        flex: 1;
+        min-width: 200px;
+      }
+      .btn {
+        background: var(--sf);
+        border: 1px solid var(--ln);
+        border-radius: 8px;
+        padding: 7px 12px;
+        cursor: pointer;
+      }
+      .btn.pri {
+        background: var(--ac);
+        color: var(--acf);
+        border-color: var(--ac);
+        font-weight: 700;
+      }
+      main {
+        display: grid;
+        grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
+        gap: 16px;
+        padding: 16px 20px;
+        max-width: 1280px;
+        margin: auto;
+      }
+      @media (max-width: 900px) {
+        main {
+          grid-template-columns: 1fr;
+        }
+        .src {
+          position: static !important;
+          max-height: none !important;
+        }
+      }
+      .panel {
+        background: var(--sf);
+        border: 1px solid var(--ln);
+        border-radius: 10px;
+      }
+      .src {
+        position: sticky;
+        top: 12px;
+        align-self: start;
+        max-height: calc(100vh - 24px);
+        overflow: auto;
+      }
+      .ph {
+        padding: 12px 16px;
+        border-bottom: 1px solid var(--ln);
+        font-weight: 700;
+      }
+      .legend {
+        display: flex;
+        gap: 14px;
+        flex-wrap: wrap;
+        padding: 8px 16px;
+        font-size: 14px;
+        color: var(--mut);
+        border-bottom: 1px solid var(--ln);
+      }
+      #text {
+        white-space: pre-wrap;
+        padding: 14px 16px;
+        margin: 0;
+        font-size: 17px;
+        line-height: 1.75;
+      }
+      mark {
+        background: var(--cb);
+        color: var(--ink);
+        border-bottom: 2px solid var(--c);
+        border-radius: 2px;
+        cursor: pointer;
+        padding: 0 1px;
+      }
+      mark.u {
+        background: var(--ub);
+        border-bottom: 2px dashed var(--u);
+      }
+      .fl {
+        animation: fl 1.2s;
+      }
+      @keyframes fl {
+        0%,
+        60% {
+          outline: 3px solid var(--ac);
+        }
+        100% {
+          outline-color: transparent;
+        }
+      }
+      @media (prefers-reduced-motion: reduce) {
+        .fl {
+          animation: none;
+          outline: 3px solid var(--ac);
+        }
+      }
+      .proof {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        flex-wrap: wrap;
+        padding: 12px 16px;
+        margin-bottom: 12px;
+      }
+      .proof b {
+        font-size: 17px;
+      }
+      .proof small {
+        color: var(--mut);
+        flex-basis: 100%;
+      }
+      .sp {
+        flex: 1;
+      }
+      #log {
+        display: none;
+        margin: 0 0 12px;
+        padding: 14px 16px;
+        font-size: 15px;
+      }
+      #log.on {
+        display: block;
+      }
+      #log ol {
+        margin: 6px 0 0;
+        padding-left: 20px;
+      }
+      code {
+        background: var(--bg);
+        padding: 1px 5px;
+        border-radius: 4px;
+      }
+      .tabs {
+        display: flex;
+        gap: 4px;
+        padding: 8px 8px 0;
+        border-bottom: 1px solid var(--ln);
+        flex-wrap: wrap;
+      }
+      .tab {
+        border: 0;
+        background: none;
+        padding: 9px 12px;
+        cursor: pointer;
+        border-bottom: 3px solid transparent;
+        color: var(--mut);
+      }
+      .tab[aria-selected="true"] {
+        color: var(--ink);
+        border-color: var(--ac);
+        font-weight: 700;
+      }
+      .pane {
+        padding: 14px 16px;
+      }
+      .chips {
+        display: flex;
+        gap: 8px;
+        flex-wrap: wrap;
+        margin-bottom: 12px;
+      }
+      .chip {
+        border: 1px solid var(--ln);
+        background: var(--sf);
+        border-radius: 99px;
+        padding: 4px 12px;
+        cursor: pointer;
+      }
+      .chip[aria-pressed="true"] {
+        background: var(--ac);
+        color: var(--acf);
+        border-color: var(--ac);
+      }
+      .it {
+        display: flex;
+        gap: 10px;
+        padding: 10px 0;
+        border-top: 1px solid var(--ln);
+        align-items: flex-start;
+      }
+      .it:first-child {
+        border-top: 0;
+      }
+      .tag {
+        flex: none;
+        min-width: 98px;
+        font-weight: 700;
+        font-size: 14px;
+        padding: 2px 8px;
+        border-radius: 6px;
+        text-align: center;
+      }
+      .tag.C {
+        color: var(--c);
+        background: var(--cb);
+      }
+      .tag.U {
+        color: var(--u);
+        background: var(--ub);
+      }
+      .tag.M {
+        color: var(--m);
+        background: var(--mb);
+      }
+      .it .b {
+        flex: 1;
+        min-width: 0;
+      }
+      .cat {
+        color: var(--mut);
+        font-size: 14px;
+      }
+      .q {
+        display: inline-block;
+        margin-top: 4px;
+        border: 1px solid var(--ln);
+        background: var(--bg);
+        border-radius: 6px;
+        padding: 1px 8px;
+        cursor: pointer;
+        font-size: 14px;
+        text-align: left;
+      }
+      .badge {
+        font-size: 13px;
+        color: var(--m);
+        border: 1px solid var(--m);
+        border-radius: 6px;
+        padding: 0 6px;
+        margin-left: 6px;
+      }
+      .row {
+        display: grid;
+        grid-template-columns: 150px 1fr auto;
+        gap: 8px;
+        align-items: center;
+        margin-bottom: 8px;
+      }
+      @media (max-width: 600px) {
+        .row {
+          grid-template-columns: 1fr;
+        }
+      }
+      .row label {
+        color: var(--mut);
+        font-size: 14px;
+      }
+      .row input {
+        width: 100%;
+        border: 1px solid var(--ln);
+        background: var(--bg);
+        border-radius: 6px;
+        padding: 7px 10px;
+      }
+      .row input.tbc {
+        border: 1px dashed var(--u);
+        background: var(--ub);
+        color: var(--u);
+        font-weight: 700;
+      }
+      .chk {
+        display: flex;
+        gap: 10px;
+        align-items: flex-start;
+        padding: 8px 0;
+        border-top: 1px solid var(--ln);
+      }
+      .chk input {
+        margin-top: 6px;
+        width: 18px;
+        height: 18px;
+        flex: none;
+      }
+      .grp {
+        margin: 12px 0 4px;
+        font-weight: 700;
+      }
+      .grp small {
+        font-weight: 400;
+        color: var(--mut);
+        margin-left: 6px;
+      }
+      .qq {
+        display: flex;
+        gap: 10px;
+        align-items: flex-start;
+        padding: 8px 0;
+        border-top: 1px solid var(--ln);
+      }
+      .qq input {
+        margin-top: 6px;
+        width: 18px;
+        height: 18px;
+        flex: none;
+      }
+      .bar {
+        display: flex;
+        gap: 8px;
+        align-items: center;
+        flex-wrap: wrap;
+        margin-top: 12px;
+      }
+      textarea {
+        width: 100%;
+        min-height: 150px;
+        margin-top: 10px;
+        border: 1px solid var(--ln);
+        background: var(--bg);
+        border-radius: 8px;
+        padding: 10px;
+      }
+      .note {
+        color: var(--mut);
+        font-size: 14px;
+        margin: 8px 0 0;
+      }
+      #toast {
+        position: fixed;
+        bottom: calc(16px + env(safe-area-inset-bottom, 0px));
+        left: 50%;
+        transform: translateX(-50%);
+        background: var(--ac);
+        color: var(--acf);
+        padding: 8px 16px;
+        border-radius: 8px;
+        opacity: 0;
+        pointer-events: none;
+      }
+      #toast.on {
+        opacity: 1;
+      }
+      .ph {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        flex-wrap: wrap;
+      }
+      .prop {
+        border: 1px solid var(--ln);
+        border-radius: 8px;
+        padding: 10px 12px;
+        margin-top: 10px;
+      }
+      .prop ul {
+        margin: 6px 0 0;
+        padding-left: 20px;
+      }
+    </style>
+  </head>
+  <body>
+    <header>
+      <h1>BriefReady</h1>
+      <p>
+        Turn vague client messages into honest briefs, proven by exact quotes.
+      </p>
+      <button class="btn" id="theme" aria-label="Toggle light or dark theme">
+        Theme
+      </button>
+    </header>
+    <main>
+      <section class="panel src" aria-label="Source client message">
+        <div class="ph">
+          <span>Source client message</span
+          ><button class="btn" id="editBtn">Edit message / Re-analyze</button>
+        </div>
+        <div class="legend">
+          <span><mark>✓ Confirmed</mark></span
+          ><span><mark class="u">⚠ Unclear</mark></span
+          ><span>Select a highlight to see its item</span>
+        </div>
+        <p id="text"></p>
+        <div id="editbox" class="pane" hidden>
+          <textarea id="etext" aria-label="Client message"></textarea>
+          <div class="bar">
+            <button class="btn pri" id="reBtn">Re-analyze</button
+            ><button class="btn" id="cxBtn">Cancel</button
+            ><button class="btn" id="smBtn">Load sample</button>
+          </div>
+          <p class="note">
+            Re-analyzing replaces all results and clears accepted replies. New
+            text uses simple rules in this demo.
+          </p>
+        </div>
+      </section>
+      <section aria-label="Review">
+        <div class="panel proof" id="proof"></div>
+        <div class="panel" id="log" aria-live="polite"></div>
+        <div class="panel">
+          <div class="tabs" role="tablist" id="tabs"></div>
+          <div class="pane" id="p-review"></div>
+          <div class="pane" id="p-brief" hidden></div>
+          <div class="pane" id="p-check" hidden></div>
+          <div class="pane" id="p-ques" hidden></div>
+        </div>
+      </section>
+    </main>
+    <div id="toast" role="status"></div>
+    <script>
+      const SAMPLE =
+        "Hi team,\n\nWe’re launching our specialty coffee roastery “Roast & Co.” in Portland and need a 5-page Shopify storefront with a monthly subscription flow and an About Us story page.\n\nOur target launch is October 18 so we’re live before the holiday market. Budget is capped at $4,500, and our internal designer will supply Figma files and product photos by next Tuesday.\n\nWe want it to feel premium and load fast on mobile. Can you share next steps soon?\n\nBest,\nMaya Lin\nOperations Lead, Roast & Co.";
+      // Mock extractor output. Item 99 is a deliberate hallucination to show the verifier working.
+      const raw = [
+        {
+          id: 1,
+          l: "C",
+          cat: "Platform and size",
+          txt: "Shopify storefront, 5 pages",
+          q: "5-page Shopify storefront",
+        },
+        {
+          id: 2,
+          l: "C",
+          cat: "Feature",
+          txt: "Monthly subscription flow",
+          q: "monthly subscription flow",
+        },
+        {
+          id: 3,
+          l: "C",
+          cat: "Page",
+          txt: "About Us story page",
+          q: "About Us story page",
+        },
+        {
+          id: 4,
+          l: "C",
+          cat: "Deadline",
+          txt: "Target launch October 18",
+          q: "target launch is October 18",
+        },
+        {
+          id: 5,
+          l: "C",
+          cat: "Budget",
+          txt: "Budget capped at $4,500",
+          q: "Budget is capped at $4,500",
+        },
+        {
+          id: 6,
+          l: "C",
+          cat: "Client provides",
+          txt: "Figma files, from the client’s internal designer",
+          q: "internal designer will supply Figma files",
+        },
+        {
+          id: 7,
+          l: "C",
+          cat: "Client provides",
+          txt: "Product photos",
+          q: "product photos",
+        },
+        {
+          id: 8,
+          l: "U",
+          cat: "Date",
+          txt: "“Next Tuesday” is relative to an unknown date",
+          q: "next Tuesday",
+        },
+        {
+          id: 9,
+          l: "U",
+          cat: "Vague term",
+          txt: "What “premium” looks like is not defined",
+          q: "feel premium",
+        },
+        {
+          id: 10,
+          l: "U",
+          cat: "Vague term",
+          txt: "“Fast” on mobile has no target",
+          q: "load fast on mobile",
+        },
+        {
+          id: 11,
+          l: "U",
+          cat: "Vague term",
+          txt: "“Soon” has no date",
+          q: "soon",
+        },
+        {
+          id: 12,
+          l: "M",
+          cat: "Scope",
+          txt: "The other 4 pages are not named",
+        },
+        { id: 13, l: "M", cat: "Content", txt: "Who writes the page copy" },
+        {
+          id: 15,
+          l: "M",
+          cat: "Budget covers",
+          txt: "Whether $4,500 covers Shopify plan and app fees",
+        },
+        {
+          id: 16,
+          l: "M",
+          cat: "Definition of done",
+          txt: "Who approves the work as finished",
+        },
+        {
+          id: 99,
+          l: "C",
+          cat: "Tooling",
+          txt: "Subscriptions run on Recharge",
+          q: "uses Recharge for subscriptions",
+        },
+      ];
+      const L = {
+        C: ["✓", "Confirmed"],
+        U: ["⚠", "Unclear"],
+        M: ["○", "Missing"],
+      };
+      const $ = (s) => document.querySelector(s);
+      const el = (t, c, x) => {
+        const e = document.createElement(t);
+        if (c) e.className = c;
+        if (x != null) e.textContent = x;
+        return e;
+      };
+      const rm = matchMedia("(prefers-reduced-motion:reduce)").matches;
 
-// Code verifier: every quote must exist verbatim in the source. Offsets are computed here, never trusted from the model.
-const items=[],rej=[];
-raw.forEach(i=>{ if(i.l!=='M'){const s=T.indexOf(i.q); if(s<0){rej.push(i);return} i.s=s;i.e=s+i.q.length} items.push(i) });
-rej.forEach(r=>items.push({id:14,l:'M',cat:'Tooling',txt:'Subscription tool and who pays for it',d:true}));
-const byId=id=>items.find(i=>i.id===id);
-const quoted=items.filter(i=>i.l!=='M');
+      const TBC = "To be confirmed";
+      const st = {
+        T: SAMPLE,
+        res: {},
+        log: [],
+        tab: "review",
+        flt: "all",
+        tone: "Email",
+        rep: null,
+      };
+      let items = [],
+        rej = [],
+        QL = [];
+      const byId = (id) => items.find((i) => i.id === id);
+      const RX = {
+        pages: /\b\d+[- ]pages?\b/i,
+        money:
+          /(?:\$|₹|Rs\.?\s?)\s?\d[\d,]*(?:\.\d+)?|\b\d[\d,]*\s?(?:USD|INR|dollars|rupees)\b/i,
+        date: /\b(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*\.?\s+\d{1,2}(?:st|nd|rd|th)?\b|\b\d{1,2}(?:st|nd|rd|th)?\s+(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*\b|\b\d{4}-\d{2}-\d{2}\b/i,
+        rel: /\b(?:next|this)\s+(?:Mon|Tues|Wednes|Thurs|Fri|Satur|Sun)day\b|\btomorrow\b|\bnext week\b|\bend of (?:the )?(?:week|month)\b/i,
+        vague:
+          /\b(?:modern|simple|clean|premium|fast|quickly|quick|asap|soon|nice|professional|user-friendly|sleek|minimal|intuitive|beautiful|urgent)\b/i,
+        feat: /\b(?:login|sign-?up|payments?|checkout|blog|contact form|online ordering|booking|subscription flow|subscription|dashboard|admin panel|gallery|search|newsletter|landing page|about(?: us)? page|menu page|e-?commerce|logo)\b/i,
+        give: /\b(?:I|we|client|our \w+(?: \w+)?)(?:’ll|'ll| will)\s+(?:send|provide|supply|share|write)\b[^.,;\n]*/i,
+        plat: /\b(?:shopify|wordpress|react|wix|webflow|squarespace|next\.?js|django|flask)\b/i,
+        done: /\b(?:approve[sd]?|sign[- ]?off|acceptance|definition of done)\b/i,
+        speed: /\d(?:\.\d+)?\s?(?:s|sec|secs|seconds|ms)\b/i,
+      };
 
-// Source text with highlights
-(function(){
-  const box=$('#text');let pos=0;
-  quoted.slice().sort((a,b)=>a.s-b.s).forEach(i=>{
-    box.append(T.slice(pos,i.s));
-    const m=el('mark',i.l==='U'?'u':'',(i.l==='U'?'⚠ ':'✓ ')+T.slice(i.s,i.e));
-    m.dataset.id=i.id;m.tabIndex=0;m.setAttribute('role','button');
-    m.title='Show item';
-    m.onclick=()=>focusItem(i.id);
-    m.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();focusItem(i.id)}};
-    box.append(m);pos=i.e;
-  });
-  box.append(T.slice(pos));
-})();
-function focusSrc(id){const m=document.querySelector('mark[data-id="'+id+'"]');if(!m)return;m.scrollIntoView({block:'center',behavior:rm?'auto':'smooth'});m.classList.remove('fl');void m.offsetWidth;m.classList.add('fl')}
-function focusItem(id){show('review');setFilter('all');const c=document.getElementById('it'+id);if(!c)return;c.scrollIntoView({block:'center',behavior:rm?'auto':'smooth'});c.classList.remove('fl');void c.offsetWidth;c.classList.add('fl')}
-function quoteBtn(id){const it=byId(id);if(!it||!it.q)return el('span');const b=el('button','q','“'+it.q+'”');b.title='Jump to this phrase in the message';b.onclick=()=>focusSrc(id);return b}
-function toast(m){const t=$('#toast');t.textContent=m;t.classList.add('on');setTimeout(()=>t.classList.remove('on'),1600)}
-function copy(s){(navigator.clipboard?navigator.clipboard.writeText(s):Promise.reject()).then(()=>toast('Copied'),()=>toast('Select the text and copy it manually'))}
+      // Extractor. The sample message uses the mocked model output; any new text uses simple rules so Re-analyze works in the demo.
+      function extract(t) {
+        if (t === SAMPLE) return JSON.parse(JSON.stringify(raw));
+        const out = [];
+        const add = (rx, l, cat, fn) => {
+          const g = new RegExp(rx.source, "gi");
+          let m;
+          while ((m = g.exec(t))) {
+            out.push({ l, cat, q: m[0], s: m.index, txt: fn(m[0]) });
+            if (!m[0].length) g.lastIndex++;
+          }
+        };
+        add(RX.pages, "C", "Scope", (q) => "Size: " + q);
+        add(RX.money, "C", "Budget", (q) => "Budget: " + q);
+        add(RX.date, "C", "Deadline", (q) => "Date given: " + q);
+        add(
+          RX.rel,
+          "U",
+          "Date",
+          (q) => "“" + q + "” is relative to an unknown date",
+        );
+        add(
+          RX.vague,
+          "U",
+          "Vague term",
+          (q) => "“" + q + "” has no measurable meaning",
+        );
+        add(RX.feat, "C", "Feature", (q) => "Feature mentioned: " + q);
+        add(RX.give, "C", "Client provides", (q) => "Client action: " + q);
+        add(RX.plat, "C", "Platform", (q) => "Platform: " + q);
+        const keep = [],
+          seen = {};
+        let end = -1;
+        out
+          .sort((a, b) => a.s - b.s)
+          .forEach((o) => {
+            const k = o.q.toLowerCase();
+            if (o.s < end || seen[k]) return;
+            seen[k] = 1;
+            end = o.s + o.q.length;
+            keep.push(o);
+          });
+        const has = (c) => keep.some((i) => i.cat === c);
+        [
+          [
+            "Scope",
+            !has("Scope") && !/\bpages?\b/i.test(t),
+            "Pages or screens are not listed",
+          ],
+          [
+            "Deadline",
+            !has("Deadline") && !has("Date"),
+            "No deadline is given",
+          ],
+          ["Budget", !has("Budget"), "No budget is given"],
+          [
+            "Content",
+            !has("Client provides") && !/\b(?:copy|content|text)\b/i.test(t),
+            "Who provides the content is not stated",
+          ],
+          [
+            "Platform",
+            !has("Platform"),
+            "Platform or technology is not stated",
+          ],
+          [
+            "Definition of done",
+            !RX.done.test(t),
+            "Who approves the work as finished is not stated",
+          ],
+        ].forEach(([cat, m, txt]) => m && keep.push({ l: "M", cat, txt }));
+        keep.forEach((o, i) => (o.id = i + 1));
+        return keep;
+      }
 
-// Proof bar and catch log
-(function(){
-  const p=$('#proof'),n=quoted.length,miss=items.filter(i=>i.l==='M').length;
-  p.append(el('b','',(rej.length?'⚠ ':'✓ ')+n+' of '+n+' quotes verified in the source text'));
-  p.append(el('span','',rej.length+' unsupported claim caught and removed'));
-  p.append(el('span','sp'));
-  const b=el('button','btn','Catch log');b.setAttribute('aria-expanded','false');
-  b.onclick=()=>{const o=$('#log').classList.toggle('on');b.setAttribute('aria-expanded',o)};
-  p.append(b);
-  p.append(el('small','',miss+' Missing items have no quote because the client never said them.'));
-  const lg=$('#log'),r=rej[0];
-  lg.append(el('b','','Verifier catch'));
-  const ol=el('ol');
-  [['Extractor claimed: “'+r.txt+'” with quote “'+r.q+'”.'],
-   ['Code check: quote not found in the message → QUOTE_NOT_FOUND.'],
-   ['Retry 1 (only this item): same error repeated, so the loop stopped.'],
-   ['Outcome: not shown as Confirmed. Moved to Missing and marked “downgraded”.']].forEach(x=>ol.append(el('li','',x[0])));
-  lg.append(ol);
-})();
+      // Code verifier: every quote must exist verbatim in the source. Offsets are computed here, never trusted from the model.
+      function analyze() {
+        items = [];
+        rej = [];
+        extract(st.T).forEach((i) => {
+          if (i.l !== "M") {
+            const s = st.T.indexOf(i.q);
+            if (s < 0) {
+              rej.push(i);
+              return;
+            }
+            i.s = s;
+            i.e = s + i.q.length;
+          }
+          items.push(i);
+        });
+        rej.forEach(() =>
+          items.push({
+            id: 14,
+            l: "M",
+            cat: "Tooling",
+            txt: "Subscription tool and who pays for it",
+            d: true,
+          }),
+        );
+        items.forEach((i) => {
+          if (st.res[i.id] && i.l !== "C") {
+            i.l = "C";
+            i.rq = st.res[i.id];
+          }
+        });
+      }
 
-// Tabs
-const TABS=[['review','Review'],['brief','Draft brief'],['check','Deliverables checklist'],['ques','Client questions ('+Q.length+')']];
-function show(id){TABS.forEach(([k])=>{document.getElementById('p-'+k).hidden=k!==id;document.getElementById('t-'+k).setAttribute('aria-selected',k===id)})}
-TABS.forEach(([k,n])=>{const b=el('button','tab',n);b.id='t-'+k;b.setAttribute('role','tab');b.onclick=()=>show(k);$('#tabs').append(b)});
+      // Questions come from open items only
+      const QM = {
+        Scope: ["Which pages or screens should the project include?", "must"],
+        Deadline: ["What is the deadline for this project?", "must"],
+        Budget: ["What is the budget?", "must"],
+        Content: ["Who will provide the content and copy?", "must"],
+        "Budget covers": [
+          "Does the budget include tool and plan fees, or only the build?",
+          "must",
+        ],
+        Platform: ["Which platform or technology should it use?", "nice"],
+        Tooling: [
+          "Which tool should handle this, and who pays for it?",
+          "nice",
+        ],
+        "Definition of done": [
+          "Who approves the work, and what counts as finished?",
+          "nice",
+        ],
+      };
+      const REL = {
+        Scope: ["Platform and size", "Scope", "Page"],
+        "Budget covers": ["Budget"],
+        "Definition of done": ["Deadline"],
+        Content: ["Client provides"],
+        Tooling: ["Feature"],
+      };
+      function qs() {
+        return items
+          .filter((i) => i.l !== "C")
+          .map((i) => {
+            if (i.l === "M") {
+              const [t, p] = QM[i.cat] || [
+                "Can you clarify: " + i.txt + "?",
+                "nice",
+              ];
+              const r = items.find(
+                (x) => x.l === "C" && (REL[i.cat] || []).includes(x.cat),
+              );
+              return { p, t, w: "Not stated", re: r ? r.id : null };
+            }
+            const q = i.q,
+              vw = (RX.vague.exec(q) || [""])[0].toLowerCase();
+            if (i.cat === "Date")
+              return {
+                p: "must",
+                t: "What calendar date is “" + q + "”?",
+                w: "Relative date",
+                re: i.id,
+              };
+            if (/^(?:soon|asap|quickly|quick|urgent)$/.test(vw))
+              return {
+                p: "must",
+                t: "By what date do you need this (“" + q + "”)?",
+                w: "Timeline",
+                re: i.id,
+              };
+            return {
+              p: "nice",
+              t: "What does “" + q + "” mean in concrete terms? Any examples?",
+              w: "Vague term",
+              re: i.id,
+            };
+          })
+          .sort((a, b) => (a.p === "must" ? 0 : 1) - (b.p === "must" ? 0 : 1));
+      }
 
-// Review
-let flt='all';
-function setFilter(f){flt=f;document.querySelectorAll('.chip').forEach(c=>c.setAttribute('aria-pressed',c.dataset.f===f));document.querySelectorAll('.it').forEach(x=>x.hidden=!(f==='all'||x.dataset.l===f))}
-(function(){
-  const p=$('#p-review'),cs=el('div','chips');
-  [['all','All'],['C','Confirmed'],['U','Unclear'],['M','Missing']].forEach(([k,n])=>{
-    const c=k==='all'?items.length:items.filter(i=>i.l===k).length;
-    const b=el('button','chip',n+' ('+c+')');b.dataset.f=k;b.onclick=()=>setFilter(k);cs.append(b)});
-  p.append(cs);
-  ['C','U','M'].forEach(l=>items.filter(i=>i.l===l).forEach(i=>{
-    const r=el('div','it');r.id='it'+i.id;r.dataset.l=l;
-    r.append(el('span','tag '+l,L[l][0]+' '+L[l][1]));
-    const b=el('div','b');
-    b.append(el('div','cat',i.cat));b.append(el('div','',i.txt));
-    if(i.d)b.lastChild.append(el('span','badge','downgraded'));
-    if(i.q)b.append(quoteBtn(i.id));else b.append(el('div','cat','Not stated in the message'));
-    r.append(b);p.append(r)}));
-  setFilter('all');
-})();
+      // Client reply: propose updates using sentences that really exist in the reply. The user accepts each one.
+      function sents(t) {
+        const o = [],
+          r = /[^.!?\n]+[.!?]?/g;
+        let m;
+        while ((m = r.exec(t))) {
+          const s = m[0].trim();
+          if (s.length > 2) o.push(s);
+        }
+        return o;
+      }
+      function propose(rt) {
+        const S = sents(rt),
+          P = [];
+        items
+          .filter((i) => i.l !== "C")
+          .forEach((i) => {
+            const vw = (RX.vague.exec(i.q || "") || [""])[0].toLowerCase();
+            const timeW = /^(?:soon|asap|quickly|quick|urgent)$/.test(vw);
+            let rx = null;
+            if (i.cat === "Date" || i.cat === "Deadline" || timeW) rx = RX.date;
+            else if (i.cat === "Budget") rx = RX.money;
+            else if (i.cat === "Budget covers")
+              rx = /\b(?:includ\w*|cover\w*|separate\w*|fees?|plans?)\b/i;
+            else if (i.cat === "Scope")
+              rx =
+                /\b(?:home|about|contact|menu|shop|faq|pricing|blog|gallery|services|products?)\b.*\b(?:home|about|contact|menu|shop|faq|pricing|blog|gallery|services|products?)\b/i;
+            else if (i.cat === "Content")
+              rx =
+                /\b(?:write|writes|provide|provides|supply|supplies|send|sends|handle|handles)\b/i;
+            else if (i.cat === "Platform") rx = RX.plat;
+            else if (i.cat === "Tooling")
+              rx = /\b(?:recharge|skio|app|plugin|tool)\b/i;
+            else if (i.cat === "Definition of done") rx = RX.done;
+            else if (i.cat === "Vague term")
+              rx =
+                vw === "fast" || vw === "quick"
+                  ? RX.speed
+                  : new RegExp(
+                      "\\b" +
+                        (vw || "zzzz") +
+                        "\\b|\\b(?:means?|such as|for example)\\b",
+                      "i",
+                    );
+            if (!rx) return;
+            const s = S.find((x) => rx.test(x));
+            if (s && rt.indexOf(s) >= 0) P.push({ id: i.id, q: s });
+          });
+        return P;
+      }
+      function acceptOne(x) {
+        const i = byId(x.id);
+        st.res[x.id] = x.q;
+        st.log.push(
+          i.cat +
+            ": “" +
+            x.q +
+            "” (client reply) settled “" +
+            (i.q || i.txt) +
+            "”",
+        );
+      }
 
-// Draft brief (confirmed details only, everything else To be confirmed)
-const TBC='To be confirmed';
-const BRIEF=[['Client','Roast & Co., Portland',[]],['Project','Shopify storefront, 5 pages',[1]],['Deliverables','Monthly subscription flow; About Us story page',[2,3]],['Other pages',TBC,[]],['Launch date','Target October 18',[4]],['Budget','Capped at $4,500',[5]],['Budget covers',TBC,[]],['Client provides','Figma files and product photos',[6,7]],['Asset delivery date',TBC,[]],['Page copy by',TBC,[]],['Design feel',TBC,[]],['Mobile speed target',TBC,[]],['Subscription tool',TBC,[]],['Approval and done',TBC,[]]];
-(function(){
-  const p=$('#p-brief');
-  p.append(el('p','note','Edit any field. Fields marked To be confirmed stay open until the client answers.'));
-  BRIEF.forEach(([k,v,ids])=>{
-    const r=el('div','row'),lb=el('label','',k),i=el('input');
-    i.value=v;i.id='f'+k.replace(/\W/g,'');lb.htmlFor=i.id;
-    const t=()=>i.classList.toggle('tbc',i.value.trim()===TBC||i.value.trim()==='');t();i.oninput=t;
-    const q=el('span');ids.forEach(id=>q.append(quoteBtn(id)));
-    r.append(lb,i,q);p.append(r)});
-  const bar=el('div','bar'),b=el('button','btn pri','Copy brief');
-  b.onclick=()=>copy('Project brief\n\n'+[...p.querySelectorAll('.row')].map(r=>r.querySelector('label').textContent+': '+r.querySelector('input').value).join('\n'));
-  bar.append(b);p.append(bar);
-})();
+      // UI helpers
+      function toast(m) {
+        const t = $("#toast");
+        t.textContent = m;
+        t.classList.add("on");
+        setTimeout(() => t.classList.remove("on"), 1600);
+      }
+      function copy(s) {
+        (navigator.clipboard
+          ? navigator.clipboard.writeText(s)
+          : Promise.reject()
+        ).then(
+          () => toast("Copied"),
+          () => toast("Select the text and copy it manually"),
+        );
+      }
+      function focusSrc(id) {
+        const m = document.querySelector('mark[data-id="' + id + '"]');
+        if (!m) return;
+        m.scrollIntoView({ block: "center", behavior: rm ? "auto" : "smooth" });
+        m.classList.remove("fl");
+        void m.offsetWidth;
+        m.classList.add("fl");
+      }
+      function focusItem(id) {
+        show("review");
+        setFilter("all");
+        const c = document.getElementById("it" + id);
+        if (!c) return;
+        c.scrollIntoView({ block: "center", behavior: rm ? "auto" : "smooth" });
+        c.classList.remove("fl");
+        void c.offsetWidth;
+        c.classList.add("fl");
+      }
+      function quoteBtn(id) {
+        const it = byId(id);
+        if (!it || !it.q) return el("span");
+        const b = el("button", "q", "“" + it.q + "”");
+        b.title = "Jump to this phrase in the message";
+        b.onclick = () => focusSrc(id);
+        return b;
+      }
+      function setFilter(f) {
+        st.flt = f;
+        document
+          .querySelectorAll(".chip[data-f]")
+          .forEach((c) => c.setAttribute("aria-pressed", c.dataset.f === f));
+        document
+          .querySelectorAll(".it")
+          .forEach((x) => (x.hidden = !(f === "all" || x.dataset.l === f)));
+      }
+      function show(id) {
+        st.tab = id;
+        ["review", "brief", "check", "ques"].forEach((k) => {
+          document.getElementById("p-" + k).hidden = k !== id;
+          const t = document.getElementById("t-" + k);
+          if (t) t.setAttribute("aria-selected", k === id);
+        });
+      }
 
-// Checklist
-(function(){
-  const p=$('#p-check');
-  [[1,'Shopify storefront, 5 pages'],[2,'Monthly subscription flow'],[3,'About Us story page']].forEach(([id,t])=>{
-    const r=el('label','chk'),c=el('input');c.type='checkbox';
-    const d=el('div');d.append(el('div','',t));d.append(quoteBtn(id));r.append(c,d);p.append(r)});
-  const r=el('div','chk');r.append(el('span','tag M','○ Missing'));r.append(el('div','','Other 4 pages: '+TBC));p.append(r);
-  const bar=el('div','bar'),b=el('button','btn pri','Copy checklist');
-  b.onclick=()=>copy('Deliverables checklist\n[ ] Shopify storefront, 5 pages\n[ ] Monthly subscription flow\n[ ] About Us story page\n[ ] Other 4 pages: '+TBC);
-  bar.append(b);p.append(bar);
-})();
+      function rSrc() {
+        const box = $("#text");
+        box.textContent = "";
+        let pos = 0;
+        items
+          .filter((i) => i.q && i.s != null)
+          .sort((a, b) => a.s - b.s)
+          .forEach((i) => {
+            box.append(st.T.slice(pos, i.s));
+            const m = el(
+              "mark",
+              i.l === "U" ? "u" : "",
+              (i.l === "U" ? "⚠ " : "✓ ") + st.T.slice(i.s, i.e),
+            );
+            m.dataset.id = i.id;
+            m.tabIndex = 0;
+            m.setAttribute("role", "button");
+            m.title = "Show item";
+            m.onclick = () => focusItem(i.id);
+            m.onkeydown = (e) => {
+              if (e.key === "Enter" || e.key === " ") {
+                e.preventDefault();
+                focusItem(i.id);
+              }
+            };
+            box.append(m);
+            pos = i.e;
+          });
+        box.append(st.T.slice(pos));
+      }
+      function rProof() {
+        const p = $("#proof"),
+          lg = $("#log");
+        p.textContent = "";
+        lg.textContent = "";
+        lg.classList.remove("on");
+        const n = items.filter((i) => i.q || i.rq).length,
+          miss = items.filter((i) => i.l === "M").length;
+        p.append(
+          el(
+            "b",
+            "",
+            (rej.length ? "⚠ " : "✓ ") +
+              n +
+              " of " +
+              n +
+              " quotes verified in the message or client reply",
+          ),
+        );
+        p.append(
+          el(
+            "span",
+            "",
+            rej.length
+              ? rej.length + " unsupported claim caught and removed"
+              : "No unsupported claims found",
+          ),
+        );
+        p.append(el("span", "sp"));
+        if (rej.length) {
+          const b = el("button", "btn", "Catch log");
+          b.setAttribute("aria-expanded", "false");
+          b.onclick = () => {
+            const o = lg.classList.toggle("on");
+            b.setAttribute("aria-expanded", o);
+          };
+          p.append(b);
+          const r = rej[0];
+          lg.append(el("b", "", "Verifier catch"));
+          const ol = el("ol");
+          [
+            "Extractor claimed: “" + r.txt + "” with quote “" + r.q + "”.",
+            "Code check: quote not found in the message → QUOTE_NOT_FOUND.",
+            "Retry 1 (only this item): same error repeated, so the loop stopped.",
+            "Outcome: not shown as Confirmed. Moved to Missing and marked “downgraded”.",
+          ].forEach((x) => ol.append(el("li", "", x)));
+          lg.append(ol);
+        }
+        p.append(
+          el(
+            "small",
+            "",
+            miss +
+              " Missing items have no quote because the client never said them.",
+          ),
+        );
+      }
+      function rReview() {
+        const p = $("#p-review");
+        p.textContent = "";
+        const cs = el("div", "chips");
+        [
+          ["all", "All"],
+          ["C", "Confirmed"],
+          ["U", "Unclear"],
+          ["M", "Missing"],
+        ].forEach(([k, n]) => {
+          const c =
+            k === "all" ? items.length : items.filter((i) => i.l === k).length;
+          const b = el("button", "chip", n + " (" + c + ")");
+          b.dataset.f = k;
+          b.onclick = () => setFilter(k);
+          cs.append(b);
+        });
+        p.append(cs);
+        ["C", "U", "M"].forEach((l) =>
+          items
+            .filter((i) => i.l === l)
+            .forEach((i) => {
+              const r = el("div", "it");
+              r.id = "it" + i.id;
+              r.dataset.l = l;
+              r.append(el("span", "tag " + l, L[l][0] + " " + L[l][1]));
+              const b = el("div", "b");
+              b.append(el("div", "cat", i.cat));
+              const t = el("div", "", i.txt);
+              if (i.d) t.append(el("span", "badge", "downgraded"));
+              if (i.rq) t.append(el("span", "badge", "updated by reply"));
+              b.append(t);
+              if (i.q) b.append(quoteBtn(i.id));
+              if (i.rq) b.append(el("div", "q", "Reply: “" + i.rq + "”"));
+              if (!i.q && !i.rq)
+                b.append(el("div", "cat", "Not stated in the message"));
+              r.append(b);
+              p.append(r);
+            }),
+        );
+        setFilter(st.flt);
+      }
+      function briefRows() {
+        const C = (cs) =>
+          items.filter((i) => i.l === "C" && cs.includes(i.cat));
+        const R = (k, cs) => {
+          const a = C(cs);
+          return [
+            k,
+            a.length
+              ? a
+                  .map((i) => (i.rq ? "“" + i.rq + "” (client reply)" : i.txt))
+                  .join("; ")
+              : TBC,
+            a.map((i) => i.id),
+          ];
+        };
+        return [
+          R("Scope", ["Platform and size", "Scope", "Platform"]),
+          R("Deliverables", ["Feature", "Page"]),
+          R("Deadline", ["Deadline"]),
+          R("Budget", ["Budget"]),
+          R("Budget covers", ["Budget covers"]),
+          R("Client provides", ["Client provides"]),
+          R("Page copy by", ["Content"]),
+          R("Tool and fees", ["Tooling"]),
+          R("Clarified by client", ["Vague term", "Date"]),
+          R("Approval and done", ["Definition of done"]),
+        ];
+      }
+      function rBrief() {
+        const p = $("#p-brief");
+        p.textContent = "";
+        if (st.log.length) {
+          const d = el("div", "prop");
+          d.append(el("b", "", "Changes since the first analysis"));
+          const u = el("ul");
+          st.log.forEach((x) => u.append(el("li", "", x)));
+          d.append(u);
+          p.append(d);
+        }
+        p.append(
+          el(
+            "p",
+            "note",
+            "Edit any field. Fields marked To be confirmed stay open until the client answers.",
+          ),
+        );
+        briefRows().forEach(([k, v, ids]) => {
+          const r = el("div", "row"),
+            lb = el("label", "", k),
+            i = el("input");
+          i.value = v;
+          i.id = "f" + k.replace(/\W/g, "");
+          lb.htmlFor = i.id;
+          const t = () =>
+            i.classList.toggle(
+              "tbc",
+              i.value.trim() === TBC || i.value.trim() === "",
+            );
+          t();
+          i.oninput = t;
+          const q = el("span");
+          ids.forEach((id) => q.append(quoteBtn(id)));
+          r.append(lb, i, q);
+          p.append(r);
+        });
+        const bar = el("div", "bar"),
+          b = el("button", "btn pri", "Copy brief");
+        b.onclick = () =>
+          copy(
+            "Project brief\n\n" +
+              [...p.querySelectorAll(".row")]
+                .map(
+                  (r) =>
+                    r.querySelector("label").textContent +
+                    ": " +
+                    r.querySelector("input").value,
+                )
+                .join("\n"),
+          );
+        bar.append(b);
+        p.append(bar);
+      }
+      function rCheck() {
+        const p = $("#p-check");
+        p.textContent = "";
+        const lines = [];
+        items
+          .filter(
+            (i) =>
+              i.l === "C" &&
+              [
+                "Platform and size",
+                "Scope",
+                "Platform",
+                "Feature",
+                "Page",
+              ].includes(i.cat),
+          )
+          .forEach((i) => {
+            const r = el("label", "chk"),
+              c = el("input");
+            c.type = "checkbox";
+            const d = el("div");
+            d.append(el("div", "", i.txt));
+            d.append(quoteBtn(i.id));
+            r.append(c, d);
+            p.append(r);
+            lines.push("[ ] " + i.txt);
+          });
+        items
+          .filter((i) => i.l === "M" && i.cat === "Scope")
+          .forEach((i) => {
+            const r = el("div", "chk");
+            r.append(el("span", "tag M", "○ Missing"));
+            r.append(el("div", "", i.txt + ": " + TBC));
+            p.append(r);
+            lines.push("[ ] " + i.txt + ": " + TBC);
+          });
+        if (!lines.length)
+          p.append(el("p", "note", "No deliverables confirmed yet."));
+        const bar = el("div", "bar"),
+          b = el("button", "btn pri", "Copy checklist");
+        b.onclick = () => copy("Deliverables checklist\n" + lines.join("\n"));
+        bar.append(b);
+        p.append(bar);
+      }
+      function msg() {
+        const list = [...document.querySelectorAll(".qq input:checked")]
+          .map((c, i) => i + 1 + ". " + QL[c.dataset.i].t)
+          .join("\n");
+        $("#msg").value =
+          st.tone === "Email"
+            ? "Subject: A few questions before we start\n\nHi,\n\nThanks for the details. To build the right thing, could you confirm:\n\n" +
+              list +
+              "\n\nThanks,\n[Your name]"
+            : "Hi, a few quick questions:\n" + list + "\nThanks!";
+      }
+      function rQues() {
+        const p = $("#p-ques");
+        p.textContent = "";
+        if (!QL.length)
+          p.append(
+            el("p", "note", "No open questions. Every point is confirmed."),
+          );
+        [
+          ["must", "Must ask", "Blocks scope or timeline"],
+          ["nice", "Nice to ask", "Alignment and polish"],
+        ].forEach(([k, n, s]) => {
+          const a = QL.filter((q) => q.p === k);
+          if (!a.length) return;
+          const g = el("div", "grp", n);
+          g.append(el("small", "", s));
+          p.append(g);
+          a.forEach((q) => {
+            const r = el("label", "qq"),
+              c = el("input");
+            c.type = "checkbox";
+            c.checked = true;
+            c.dataset.i = QL.indexOf(q);
+            c.onchange = msg;
+            const d = el("div");
+            d.append(el("div", "", q.t));
+            const m = el("div", "cat", "Why: " + q.w + ". From: ");
+            if (q.re) m.append(quoteBtn(q.re));
+            else m.append("not stated in the message");
+            d.append(m);
+            r.append(c, d);
+            p.append(r);
+          });
+        });
+        const bar = el("div", "bar");
+        bar.append(el("span", "", "Tone:"));
+        ["Email", "WhatsApp"].forEach((t) => {
+          const b = el("button", "chip", t);
+          b.setAttribute("aria-pressed", t === st.tone);
+          b.onclick = () => {
+            st.tone = t;
+            bar
+              .querySelectorAll(".chip")
+              .forEach((x) =>
+                x.setAttribute("aria-pressed", x.textContent === t),
+              );
+            msg();
+          };
+          bar.append(b);
+        });
+        p.append(bar);
+        const ta = el("textarea");
+        ta.id = "msg";
+        ta.setAttribute("aria-label", "Client message, editable");
+        p.append(ta);
+        const b2 = el("div", "bar"),
+          cb = el("button", "btn pri", "Copy client message");
+        cb.onclick = () => copy($("#msg").value);
+        b2.append(cb);
+        p.append(b2);
+        // Paste client reply
+        const rs = el("div", "prop");
+        rs.append(el("b", "", "Client replied?"));
+        const rb = el("div");
+        rb.hidden = !st.rep;
+        const ob = el("button", "btn", "Paste client reply");
+        ob.style.marginLeft = "8px";
+        ob.onclick = () => {
+          rb.hidden = !rb.hidden;
+          if (!rb.hidden) rt.focus();
+        };
+        rs.append(ob);
+        const rt = el("textarea");
+        rt.setAttribute("aria-label", "Client reply");
+        rt.placeholder = "Paste the client’s reply here";
+        rt.value = st.rep ? st.rep.text : "";
+        const pr = el("div"),
+          ab = el("div", "bar"),
+          an = el("button", "btn pri", "Analyse reply");
+        const drawProps = () => {
+          pr.textContent = "";
+          if (!st.rep) return;
+          const P = propose(st.rep.text);
+          if (!P.length) {
+            pr.append(
+              el(
+                "p",
+                "note",
+                "No answers found for the open items. Check that the reply responds to the questions above.",
+              ),
+            );
+            return;
+          }
+          pr.append(
+            el(
+              "p",
+              "note",
+              "Proposed updates, each backed by a sentence from the reply. Nothing changes until you accept.",
+            ),
+          );
+          P.forEach((x) => {
+            const i = byId(x.id);
+            const d = el("div", "prop");
+            d.append(el("div", "cat", L[i.l][1] + " → Confirmed · " + i.cat));
+            d.append(el("div", "", i.txt));
+            d.append(el("div", "q", "Reply: “" + x.q + "”"));
+            const bb = el("div", "bar"),
+              a = el("button", "btn pri", "Accept");
+            a.onclick = () => {
+              acceptOne(x);
+              render();
+              toast("Brief updated");
+            };
+            bb.append(a);
+            d.append(bb);
+            pr.append(d);
+          });
+          if (P.length > 1) {
+            const all = el("button", "btn", "Accept all");
+            all.style.marginTop = "8px";
+            all.onclick = () => {
+              P.forEach(acceptOne);
+              render();
+              toast("Brief updated");
+            };
+            pr.append(all);
+          }
+        };
+        an.onclick = () => {
+          const v = rt.value.trim();
+          if (!v) return toast("Paste the reply first");
+          st.rep = { text: v };
+          drawProps();
+        };
+        rt.oninput = () => {
+          if (st.rep) st.rep.text = rt.value;
+        };
+        ab.append(an);
+        rb.append(rt, ab, pr);
+        rs.append(rb);
+        p.append(rs);
+        if (st.rep) drawProps();
+        msg();
+      }
+      function buildTabs() {
+        const tb = $("#tabs");
+        tb.textContent = "";
+        [
+          ["review", "Review"],
+          ["brief", "Draft brief"],
+          ["check", "Deliverables checklist"],
+          ["ques", "Client questions (" + QL.length + ")"],
+        ].forEach(([k, n]) => {
+          const b = el("button", "tab", n);
+          b.id = "t-" + k;
+          b.setAttribute("role", "tab");
+          b.onclick = () => show(k);
+          tb.append(b);
+        });
+      }
+      function render() {
+        analyze();
+        QL = qs();
+        rSrc();
+        rProof();
+        rReview();
+        rBrief();
+        rCheck();
+        rQues();
+        buildTabs();
+        show(st.tab);
+      }
 
-// Questions
-let tone='Email';
-function msg(){
-  const qs=[...document.querySelectorAll('.qq input:checked')].map(c=>Q[c.dataset.i].t);
-  const list=qs.map((q,i)=>(i+1)+'. '+q).join('\n');
-  $('#msg').value=tone==='Email'
-   ?'Subject: A few questions before we start\n\nHi Maya,\n\nThanks for the details. To build the right thing, could you confirm:\n\n'+list+'\n\nThanks,\n[Your name]'
-   :'Hi Maya, a few quick questions:\n'+list+'\nThanks!';
-}
-(function(){
-  const p=$('#p-ques');
-  [['must','Must ask','Blocks scope or timeline'],['nice','Nice to ask','Alignment and polish']].forEach(([k,n,s])=>{
-    const g=el('div','grp',n);g.append(el('small','',s));p.append(g);
-    Q.forEach((q,i)=>{if(q.p!==k)return;
-      const r=el('label','qq'),c=el('input');c.type='checkbox';c.checked=true;c.dataset.i=i;c.onchange=msg;
-      const d=el('div');d.append(el('div','',q.t));
-      const m=el('div','cat','Why: '+q.why+'. From: ');m.append(quoteBtn(q.re));d.append(m);
-      r.append(c,d);p.append(r)})});
-  const bar=el('div','bar');bar.append(el('span','','Tone:'));
-  ['Email','WhatsApp'].forEach(t=>{const b=el('button','chip',t);b.setAttribute('aria-pressed',t===tone);b.onclick=()=>{tone=t;bar.querySelectorAll('.chip').forEach(x=>x.setAttribute('aria-pressed',x.textContent===t));msg()};bar.append(b)});
-  p.append(bar);
-  const ta=el('textarea');ta.id='msg';ta.setAttribute('aria-label','Client message, editable');p.append(ta);
-  const b2=el('div','bar'),cb=el('button','btn pri','Copy client message');cb.onclick=()=>copy($('#msg').value);b2.append(cb);p.append(b2);
-  msg();
-})();
-
-$('#theme').onclick=()=>{const r=document.documentElement,d=matchMedia('(prefers-color-scheme:dark)').matches;const cur=r.dataset.theme||(d?'dark':'light');r.dataset.theme=cur==='dark'?'light':'dark'};
-show('review');
-</script>
-</body>
+      // Edit message / Re-analyze
+      const endEdit = () => {
+        $("#editbox").hidden = true;
+        $("#text").hidden = false;
+      };
+      $("#editBtn").onclick = () => {
+        $("#etext").value = st.T;
+        $("#editbox").hidden = false;
+        $("#text").hidden = true;
+        $("#etext").focus();
+      };
+      $("#cxBtn").onclick = endEdit;
+      $("#smBtn").onclick = () => {
+        $("#etext").value = SAMPLE;
+      };
+      $("#reBtn").onclick = () => {
+        const v = $("#etext").value.trim();
+        if (v.length < 20) return toast("Add at least a sentence or two");
+        st.T = v;
+        st.res = {};
+        st.log = [];
+        st.rep = null;
+        st.flt = "all";
+        st.tab = "review";
+        endEdit();
+        render();
+        toast("Re-analyzed");
+      };
+      $("#theme").onclick = () => {
+        const r = document.documentElement,
+          d = matchMedia("(prefers-color-scheme:dark)").matches;
+        const cur = r.dataset.theme || (d ? "dark" : "light");
+        r.dataset.theme = cur === "dark" ? "light" : "dark";
+      };
+      render();
+    </script>
+  </body>
 </html>
