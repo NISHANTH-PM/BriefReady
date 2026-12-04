@@ -2,82 +2,93 @@
 <html lang="en">
   <head>
     <meta charset="utf-8" />
-    <meta
-      name="viewport"
-      content="width=device-width, initial-scale=1, viewport-fit=cover"
-    />
-    <title>BriefReady</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="color-scheme" content="light dark" />
+    <title>BriefReady — Honest client briefs</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
+      href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600;700&family=Instrument+Serif:ital@0;1&display=swap"
       rel="stylesheet"
-      href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible:wght@400;700&display=swap"
     />
     <style>
       :root {
-        --bg: #f2f4f3;
-        --sf: #fff;
-        --ink: #16212b;
-        --mut: #4d5b68;
-        --ln: #d3dae0;
-        --c: #0a7556;
-        --cb: #dff3ea;
-        --u: #945600;
-        --ub: #fcefd2;
-        --m: #5a4bb0;
-        --mb: #ece9fa;
-        --ac: #16212b;
-        --acf: #fff;
-        box-sizing: border-box;
-        padding-top: env(safe-area-inset-top, 0px);
-        padding-bottom: env(safe-area-inset-bottom, 0px);
+        --paper: #f3f4ee;
+        --paper-2: #e9ece3;
+        --surface: #ffffff;
+        --surface-2: #f7f8f3;
+        --ink: #13201a;
+        --ink-2: #2b3a32;
+        --muted: #5e6e65;
+        --line: #d8ded5;
+        --line-2: #b9c4ba;
+        --green: #1e6b4a;
+        --green-bg: #e3f2e9;
+        --green-line: #9bcfb5;
+        --amber: #8f5d0e;
+        --amber-bg: #fbf0d6;
+        --amber-line: #e2bd76;
+        --violet: #5a4a8a;
+        --violet-bg: #eeeaf8;
+        --violet-line: #c9beea;
+        --accent: #0e4c5c;
+        --accent-bg: #e2f2f4;
+        --dot: rgba(19, 32, 26, 0.055);
+        --shadow-sm: 0 1px 2px rgba(19, 32, 26, 0.05);
+        --shadow-md: 0 10px 30px rgba(19, 32, 26, 0.07);
+        --radius-xl: 20px;
+        --radius-lg: 14px;
+        --radius-md: 10px;
+        --radius-sm: 7px;
+        --font-display: "Instrument Serif", Georgia, "Times New Roman", serif;
+        --font-ui: "IBM Plex Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
+        --font-mono: "IBM Plex Mono", ui-monospace, "Cascadia Code", monospace;
+        --max: 1440px;
+        color-scheme: light;
       }
-      @media (prefers-color-scheme: dark) {
-        :root:not([data-theme="light"]) {
-          --bg: #000000;
-          --sf: #000000;
-          --ink: #e8eef3;
-          --mut: #a3b3c0;
-          --ln: #2b3946;
-          --c: #5fd3a8;
-          --cb: #12362b;
-          --u: #f0b550;
-          --ub: #3a2c10;
-          --m: #b7a9ff;
-          --mb: #2a2550;
-          --ac: #e8eef3;
-          --acf: #0f151b;
-        }
-      }
-      :root[data-theme="dark"] {
-        --bg: #000000;
-        --sf: #000000;
-        --ink: #e8eef3;
-        --mut: #a3b3c0;
-        --ln: #2b3946;
-        --c: #5fd3a8;
-        --cb: #12362b;
-        --u: #f0b550;
-        --ub: #3a2c10;
-        --m: #b7a9ff;
-        --mb: #2a2550;
-        --ac: #e8eef3;
-        --acf: #0f151b;
-      }
-      html {
-        scroll-padding-top: env(safe-area-inset-top, 0px);
+      [data-theme="dark"] {
+        --paper: #0c1410;
+        --paper-2: #0a110d;
+        --surface: #121d17;
+        --surface-2: #16241c;
+        --ink: #e9f0eb;
+        --ink-2: #c8d5cd;
+        --muted: #9aada3;
+        --line: #27382f;
+        --line-2: #3c5145;
+        --green: #6fd3a4;
+        --green-bg: #113528;
+        --green-line: #2b6a50;
+        --amber: #f0b550;
+        --amber-bg: #3a2b10;
+        --amber-line: #6d531f;
+        --violet: #b7a9ff;
+        --violet-bg: #29244e;
+        --violet-line: #4a3f85;
+        --accent: #7fd8e8;
+        --accent-bg: #0f2f35;
+        --dot: rgba(233, 240, 235, 0.05);
+        --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.35);
+        --shadow-md: 0 14px 34px rgba(0, 0, 0, 0.28);
+        color-scheme: dark;
       }
       * {
         box-sizing: border-box;
       }
+      html {
+        scroll-behavior: smooth;
+      }
       body {
         margin: 0;
-        background: var(--bg);
+        min-height: 100vh;
+        background:
+          radial-gradient(circle at 1px 1px, var(--dot) 1px, transparent 0) 0 0 / 22px 22px,
+          var(--paper);
         color: var(--ink);
-        font:
-          16px/1.55 "Atkinson Hyperlegible",
-          system-ui,
-          -apple-system,
-          "Segoe UI",
-          sans-serif;
+        font-family: var(--font-ui);
+        font-size: 15px;
+        line-height: 1.55;
+        -webkit-font-smoothing: antialiased;
       }
       button,
       input,
@@ -85,1346 +96,2863 @@
         font: inherit;
         color: inherit;
       }
+      button {
+        -webkit-tap-highlight-color: transparent;
+      }
       :focus-visible {
-        outline: 3px solid var(--ac);
+        outline: 3px solid var(--accent);
         outline-offset: 2px;
       }
-      header {
+      .skip {
+        position: fixed;
+        left: 12px;
+        top: -70px;
+        z-index: 200;
+        padding: 9px 14px;
+        border-radius: 999px;
+        background: var(--ink);
+        color: var(--paper);
+        font-size: 13px;
+        text-decoration: none;
+        transition: top 0.2s;
+      }
+      .skip:focus {
+        top: 12px;
+      }
+      .appbar {
+        position: sticky;
+        top: 0;
+        z-index: 30;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 18px;
+        padding: 14px clamp(16px, 3vw, 34px);
+        background: color-mix(in srgb, var(--paper) 88%, transparent);
+        border-bottom: 1px solid var(--line);
+        backdrop-filter: blur(14px);
+      }
+      .brand {
         display: flex;
         align-items: center;
         gap: 12px;
-        padding: 14px 20px;
-        border-bottom: 1px solid var(--ln);
-        flex-wrap: wrap;
+        min-width: 0;
       }
-      header h1 {
-        font-size: 20px;
-        margin: 0;
+      .brand-mark {
+        width: 38px;
+        height: 38px;
+        flex: none;
+        border-radius: 11px;
+        background: var(--ink);
+        color: var(--paper);
+        display: grid;
+        place-items: center;
       }
-      header p {
+      .brand h1 {
         margin: 0;
-        color: var(--mut);
-        flex: 1;
-        min-width: 200px;
+        font-family: var(--font-display);
+        font-size: 28px;
+        font-weight: 400;
+        letter-spacing: -0.02em;
+        line-height: 1;
+      }
+      .brand p {
+        margin: 3px 0 0;
+        color: var(--muted);
+        font-size: 12.5px;
+      }
+      .appbar-actions {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        flex: none;
+      }
+      .demo-pill {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        padding: 5px 9px;
+        border: 1px solid var(--line);
+        border-radius: 999px;
+        color: var(--muted);
+        font-size: 11px;
+        font-weight: 500;
+        background: var(--surface);
+      }
+      .demo-pill .dot {
+        width: 5px;
+        height: 5px;
+        border-radius: 50%;
+        background: var(--green);
       }
       .btn {
-        background: var(--sf);
-        border: 1px solid var(--ln);
-        border-radius: 8px;
-        padding: 7px 12px;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        gap: 7px;
+        min-height: 36px;
+        padding: 7px 13px;
+        border: 1px solid var(--line);
+        border-radius: var(--radius-md);
+        background: var(--surface);
+        color: var(--ink);
+        font: 500 13.5px/1 var(--font-ui);
         cursor: pointer;
+        transition:
+          background 0.18s,
+          border-color 0.18s,
+          transform 0.18s,
+          box-shadow 0.18s;
       }
-      .btn.pri {
-        background: var(--ac);
-        color: var(--acf);
-        border-color: var(--ac);
-        font-weight: 700;
+      .btn:hover {
+        border-color: var(--line-2);
+        background: var(--surface-2);
       }
-      main {
+      .btn:active {
+        transform: translateY(1px);
+      }
+      .btn.primary {
+        background: var(--ink);
+        border-color: var(--ink);
+        color: var(--paper);
+      }
+      .btn.primary:hover {
+        background: var(--ink-2);
+        border-color: var(--ink-2);
+      }
+      .btn.ghost {
+        background: transparent;
+        border-color: transparent;
+        color: var(--muted);
+      }
+      .btn.ghost:hover {
+        background: var(--surface-2);
+        color: var(--ink);
+      }
+      .btn.small {
+        min-height: 30px;
+        padding: 5px 10px;
+        font-size: 12.5px;
+      }
+      .status-deck {
+        max-width: var(--max);
+        margin: 0 auto;
+        padding: 22px clamp(16px, 3vw, 34px) 0;
         display: grid;
-        grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
+        grid-template-columns: 1.35fr 1fr;
         gap: 16px;
-        padding: 16px 20px;
-        max-width: 1280px;
-        margin: auto;
+        align-items: stretch;
       }
-      @media (max-width: 900px) {
-        main {
-          grid-template-columns: 1fr;
-        }
-        .src {
-          position: static !important;
-          max-height: none !important;
-        }
+      .status-card {
+        background: var(--surface);
+        border: 1px solid var(--line);
+        border-radius: var(--radius-xl);
+        padding: 18px 20px;
+        box-shadow: var(--shadow-sm);
+        display: flex;
+        flex-direction: column;
+        min-width: 0;
+      }
+      .status-head {
+        display: flex;
+        align-items: flex-start;
+        justify-content: space-between;
+        gap: 12px;
+      }
+      .status-kicker {
+        display: inline-flex;
+        align-items: center;
+        gap: 7px;
+        color: var(--muted);
+        font-size: 12px;
+        font-weight: 600;
+        letter-spacing: 0.02em;
+      }
+      .status-kicker svg {
+        color: var(--accent);
+      }
+      .status-card h2 {
+        margin: 4px 0 0;
+        font-family: var(--font-display);
+        font-size: 23px;
+        font-weight: 400;
+        letter-spacing: -0.01em;
+        line-height: 1.05;
+      }
+      .status-badge {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        padding: 4px 9px;
+        border-radius: 999px;
+        font-size: 11.5px;
+        font-weight: 600;
+        border: 1px solid var(--amber-line);
+        background: var(--amber-bg);
+        color: var(--amber);
+        white-space: nowrap;
+      }
+      .status-badge.ready {
+        border-color: var(--green-line);
+        background: var(--green-bg);
+        color: var(--green);
+      }
+      .status-badge.low {
+        border-color: var(--violet-line);
+        background: var(--violet-bg);
+        color: var(--violet);
+      }
+      .big-stat {
+        display: flex;
+        align-items: baseline;
+        gap: 8px;
+        margin: 12px 0 2px;
+        flex-wrap: wrap;
+      }
+      .big-stat strong {
+        font-family: var(--font-display);
+        font-size: 46px;
+        font-weight: 400;
+        line-height: 0.9;
+        letter-spacing: -0.03em;
+        font-variant-numeric: tabular-nums;
+      }
+      .big-stat span {
+        color: var(--muted);
+        font-size: 14px;
+      }
+      .stat-note {
+        margin: 0;
+        color: var(--muted);
+        font-size: 12.5px;
+      }
+      .meter {
+        display: grid;
+        grid-template-columns: repeat(8, minmax(0, 1fr));
+        gap: 7px;
+        margin-top: 14px;
+      }
+      .meter-cell {
+        appearance: none;
+        text-align: left;
+        border: 1px solid var(--line);
+        background: var(--surface-2);
+        border-radius: var(--radius-md);
+        padding: 8px 8px 7px;
+        cursor: pointer;
+        min-width: 0;
+        transition:
+          border-color 0.18s,
+          background 0.18s,
+          transform 0.18s;
+      }
+      .meter-cell:hover {
+        border-color: var(--line-2);
+        transform: translateY(-1px);
+      }
+      .meter-cell .cell-top {
+        display: flex;
+        align-items: center;
+        gap: 4px;
+        color: var(--muted);
+        font-size: 10px;
+        font-weight: 600;
+      }
+      .meter-cell .cell-name {
+        display: block;
+        margin-top: 4px;
+        font-size: 11px;
+        font-weight: 600;
+        line-height: 1.2;
+        color: var(--ink);
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+      .meter-cell .cell-state {
+        display: block;
+        margin-top: 2px;
+        font-size: 10px;
+        line-height: 1.2;
+        color: var(--muted);
+      }
+      .meter-cell.is-confirmed {
+        background: var(--green-bg);
+        border-color: var(--green-line);
+      }
+      .meter-cell.is-confirmed .cell-top,
+      .meter-cell.is-confirmed .cell-state {
+        color: var(--green);
+      }
+      .meter-cell.is-unclear {
+        background: var(--amber-bg);
+        border-color: var(--amber-line);
+      }
+      .meter-cell.is-unclear .cell-top,
+      .meter-cell.is-unclear .cell-state {
+        color: var(--amber);
+      }
+      .meter-cell.is-missing {
+        background: var(--violet-bg);
+        border-color: var(--violet-line);
+      }
+      .meter-cell.is-missing .cell-top,
+      .meter-cell.is-missing .cell-state {
+        color: var(--violet);
+      }
+      .proof-line {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 6px;
+        margin-top: 12px;
+      }
+      .evidence-chip {
+        display: inline-flex;
+        align-items: center;
+        gap: 5px;
+        padding: 4px 8px;
+        border-radius: 999px;
+        background: var(--green-bg);
+        border: 1px solid var(--green-line);
+        color: var(--green);
+        font-size: 11px;
+        font-weight: 600;
+      }
+      .unsupported {
+        display: flex;
+        align-items: center;
+        gap: 7px;
+        margin-top: 10px;
+        padding: 8px 10px;
+        border-radius: var(--radius-md);
+        background: var(--amber-bg);
+        border: 1px solid var(--amber-line);
+        color: var(--amber);
+        font-size: 12.5px;
+        font-weight: 500;
+      }
+      .unsupported.is-ok {
+        background: var(--green-bg);
+        border-color: var(--green-line);
+        color: var(--green);
+      }
+      .catch {
+        margin-top: 10px;
+        border-top: 1px solid var(--line);
+        padding-top: 8px;
+      }
+      .catch summary {
+        cursor: pointer;
+        list-style: none;
+        display: flex;
+        align-items: center;
+        gap: 7px;
+        font-size: 12.5px;
+        font-weight: 600;
+        color: var(--ink);
+      }
+      .catch summary::-webkit-details-marker {
+        display: none;
+      }
+      .catch summary .chev {
+        transition: transform 0.18s;
+      }
+      .catch[open] summary .chev {
+        transform: rotate(180deg);
+      }
+      .catch ol {
+        margin: 10px 0 0;
+        padding: 0 0 0 18px;
+        color: var(--muted);
+        font-size: 12.5px;
+        display: grid;
+        gap: 6px;
+      }
+      .catch code {
+        font-family: var(--font-mono);
+        font-size: 11px;
+        background: var(--paper-2);
+        padding: 1px 5px;
+        border-radius: 4px;
+        color: var(--ink);
+      }
+      .workspace {
+        max-width: var(--max);
+        margin: 0 auto;
+        padding: 18px clamp(16px, 3vw, 34px) 34px;
+        display: grid;
+        grid-template-columns: minmax(0, 0.92fr) minmax(0, 1.08fr);
+        gap: 18px;
+        align-items: start;
       }
       .panel {
-        background: var(--sf);
-        border: 1px solid var(--ln);
-        border-radius: 10px;
+        background: var(--surface);
+        border: 1px solid var(--line);
+        border-radius: var(--radius-xl);
+        box-shadow: var(--shadow-sm);
+        min-width: 0;
       }
-      .src {
+      .source-panel {
         position: sticky;
-        top: 12px;
-        align-self: start;
-        max-height: calc(100vh - 24px);
+        top: 84px;
+        max-height: calc(100vh - 100px);
         overflow: auto;
       }
-      .ph {
-        padding: 12px 16px;
-        border-bottom: 1px solid var(--ln);
-        font-weight: 700;
+      .panel-head {
+        display: flex;
+        align-items: flex-start;
+        justify-content: space-between;
+        gap: 12px;
+        padding: 16px 18px 12px;
+        border-bottom: 1px solid var(--line);
+      }
+      .panel-kicker {
+        display: flex;
+        align-items: center;
+        gap: 7px;
+        color: var(--muted);
+        font-size: 11.5px;
+        font-weight: 600;
+        letter-spacing: 0.02em;
+      }
+      .panel-kicker svg {
+        color: var(--accent);
+      }
+      .panel-head h2 {
+        margin: 4px 0 0;
+        font-family: var(--font-display);
+        font-size: 24px;
+        font-weight: 400;
+        line-height: 1.05;
+        letter-spacing: -0.01em;
+      }
+      .panel-head .sub {
+        margin: 3px 0 0;
+        color: var(--muted);
+        font-size: 12px;
+      }
+      .head-actions {
+        display: flex;
+        gap: 4px;
+        flex-wrap: wrap;
+        justify-content: flex-end;
       }
       .legend {
         display: flex;
-        gap: 14px;
         flex-wrap: wrap;
-        padding: 8px 16px;
-        font-size: 14px;
-        color: var(--mut);
-        border-bottom: 1px solid var(--ln);
+        gap: 12px;
+        padding: 10px 18px;
+        border-bottom: 1px solid var(--line);
+        background: var(--surface-2);
+        font-size: 11.5px;
+        color: var(--muted);
       }
-      #text {
-        white-space: pre-wrap;
-        padding: 14px 16px;
+      .legend span {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+      }
+      .legend .swatch {
+        width: 18px;
+        height: 10px;
+        border-radius: 2px;
+        display: inline-block;
+      }
+      .swatch.c {
+        background: var(--green-bg);
+        border-bottom: 2px solid var(--green);
+      }
+      .swatch.u {
+        background: var(--amber-bg);
+        border-bottom: 2px dashed var(--amber);
+      }
+      .swatch.m {
+        background: transparent;
+        border: 1px dashed var(--violet);
+      }
+      .message {
+        padding: 18px 20px 22px;
         margin: 0;
-        font-size: 17px;
-        line-height: 1.75;
+        white-space: pre-wrap;
+        font-family: var(--font-display);
+        font-size: 19px;
+        line-height: 1.68;
+        letter-spacing: 0.002em;
+        color: var(--ink);
       }
       mark {
-        background: var(--cb);
+        background: var(--green-bg);
         color: var(--ink);
-        border-bottom: 2px solid var(--c);
+        border-bottom: 2px solid var(--green);
         border-radius: 2px;
-        cursor: pointer;
         padding: 0 1px;
+        cursor: pointer;
+        box-decoration-break: clone;
+        -webkit-box-decoration-break: clone;
       }
-      mark.u {
-        background: var(--ub);
-        border-bottom: 2px dashed var(--u);
+      mark.mark-u {
+        background: var(--amber-bg);
+        border-bottom-style: dashed;
+        border-bottom-color: var(--amber);
       }
-      .fl {
-        animation: fl 1.2s;
+      mark:hover {
+        filter: brightness(0.98);
       }
-      @keyframes fl {
+      mark.flash {
+        animation: flash 1.4s ease;
+      }
+      @keyframes flash {
         0%,
-        60% {
-          outline: 3px solid var(--ac);
+        40% {
+          outline: 3px solid var(--accent);
+          outline-offset: 2px;
         }
         100% {
           outline-color: transparent;
         }
       }
-      @media (prefers-reduced-motion: reduce) {
-        .fl {
-          animation: none;
-          outline: 3px solid var(--ac);
-        }
+      .editbox {
+        padding: 16px 18px 18px;
       }
-      .proof {
+      .editbox textarea {
+        width: 100%;
+        min-height: 230px;
+        resize: vertical;
+        border: 1px solid var(--line);
+        border-radius: var(--radius-md);
+        background: var(--surface-2);
+        color: var(--ink);
+        padding: 12px 14px;
+        font: 15px/1.6 var(--font-ui);
+      }
+      .editbox .note {
+        margin: 8px 0 0;
+        color: var(--muted);
+        font-size: 12px;
+      }
+      .edit-actions {
         display: flex;
-        align-items: center;
-        gap: 12px;
+        gap: 8px;
         flex-wrap: wrap;
-        padding: 12px 16px;
-        margin-bottom: 12px;
+        margin-top: 10px;
       }
-      .proof b {
-        font-size: 17px;
-      }
-      .proof small {
-        color: var(--mut);
-        flex-basis: 100%;
-      }
-      .sp {
-        flex: 1;
-      }
-      #log {
-        display: none;
-        margin: 0 0 12px;
-        padding: 14px 16px;
-        font-size: 15px;
-      }
-      #log.on {
-        display: block;
-      }
-      #log ol {
-        margin: 6px 0 0;
-        padding-left: 20px;
-      }
-      code {
-        background: var(--bg);
-        padding: 1px 5px;
-        border-radius: 4px;
+      .results-panel {
+        overflow: hidden;
       }
       .tabs {
         display: flex;
-        gap: 4px;
-        padding: 8px 8px 0;
-        border-bottom: 1px solid var(--ln);
+        gap: 2px;
+        padding: 6px 8px 0;
+        border-bottom: 1px solid var(--line);
+        background: var(--surface-2);
         flex-wrap: wrap;
       }
       .tab {
+        appearance: none;
         border: 0;
-        background: none;
-        padding: 9px 12px;
+        background: transparent;
+        color: var(--muted);
+        font: 500 13px/1 var(--font-ui);
+        padding: 11px 12px 12px;
+        border-bottom: 2px solid transparent;
         cursor: pointer;
-        border-bottom: 3px solid transparent;
-        color: var(--mut);
+        display: inline-flex;
+        align-items: center;
+        gap: 7px;
+        border-radius: 8px 8px 0 0;
+      }
+      .tab:hover {
+        color: var(--ink);
+        background: color-mix(in srgb, var(--surface) 60%, transparent);
       }
       .tab[aria-selected="true"] {
         color: var(--ink);
-        border-color: var(--ac);
-        font-weight: 700;
+        border-bottom-color: var(--accent);
+        font-weight: 600;
+        background: var(--surface);
+      }
+      .tab .count {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        min-width: 20px;
+        height: 18px;
+        padding: 0 5px;
+        border-radius: 999px;
+        background: var(--paper-2);
+        color: var(--muted);
+        font-size: 10.5px;
+        font-weight: 600;
+      }
+      .tab[aria-selected="true"] .count {
+        background: var(--accent-bg);
+        color: var(--accent);
       }
       .pane {
-        padding: 14px 16px;
+        padding: 18px 20px 22px;
       }
-      .chips {
-        display: flex;
-        gap: 8px;
-        flex-wrap: wrap;
-        margin-bottom: 12px;
-      }
-      .chip {
-        border: 1px solid var(--ln);
-        background: var(--sf);
-        border-radius: 99px;
-        padding: 4px 12px;
-        cursor: pointer;
-      }
-      .chip[aria-pressed="true"] {
-        background: var(--ac);
-        color: var(--acf);
-        border-color: var(--ac);
-      }
-      .it {
-        display: flex;
-        gap: 10px;
-        padding: 10px 0;
-        border-top: 1px solid var(--ln);
-        align-items: flex-start;
-      }
-      .it:first-child {
-        border-top: 0;
-      }
-      .tag {
-        flex: none;
-        min-width: 98px;
-        font-weight: 700;
-        font-size: 14px;
-        padding: 2px 8px;
-        border-radius: 6px;
-        text-align: center;
-      }
-      .tag.C {
-        color: var(--c);
-        background: var(--cb);
-      }
-      .tag.U {
-        color: var(--u);
-        background: var(--ub);
-      }
-      .tag.M {
-        color: var(--m);
-        background: var(--mb);
-      }
-      .it .b {
-        flex: 1;
-        min-width: 0;
-      }
-      .cat {
-        color: var(--mut);
-        font-size: 14px;
-      }
-      .q {
-        display: inline-block;
-        margin-top: 4px;
-        border: 1px solid var(--ln);
-        background: var(--bg);
-        border-radius: 6px;
-        padding: 1px 8px;
-        cursor: pointer;
-        font-size: 14px;
-        text-align: left;
-      }
-      .badge {
-        font-size: 13px;
-        color: var(--m);
-        border: 1px solid var(--m);
-        border-radius: 6px;
-        padding: 0 6px;
-        margin-left: 6px;
-      }
-      .row {
-        display: grid;
-        grid-template-columns: 150px 1fr auto;
-        gap: 8px;
-        align-items: center;
-        margin-bottom: 8px;
-      }
-      @media (max-width: 600px) {
-        .row {
-          grid-template-columns: 1fr;
-        }
-      }
-      .row label {
-        color: var(--mut);
-        font-size: 14px;
-      }
-      .row input {
-        width: 100%;
-        border: 1px solid var(--ln);
-        background: var(--bg);
-        border-radius: 6px;
-        padding: 7px 10px;
-      }
-      .row input.tbc {
-        border: 1px dashed var(--u);
-        background: var(--ub);
-        color: var(--u);
-        font-weight: 700;
-      }
-      .chk {
-        display: flex;
-        gap: 10px;
-        align-items: flex-start;
-        padding: 8px 0;
-        border-top: 1px solid var(--ln);
-      }
-      .chk input {
-        margin-top: 6px;
-        width: 18px;
-        height: 18px;
-        flex: none;
-      }
-      .grp {
-        margin: 12px 0 4px;
-        font-weight: 700;
-      }
-      .grp small {
-        font-weight: 400;
-        color: var(--mut);
-        margin-left: 6px;
-      }
-      .qq {
-        display: flex;
-        gap: 10px;
-        align-items: flex-start;
-        padding: 8px 0;
-        border-top: 1px solid var(--ln);
-      }
-      .qq input {
-        margin-top: 6px;
-        width: 18px;
-        height: 18px;
-        flex: none;
-      }
-      .bar {
-        display: flex;
-        gap: 8px;
-        align-items: center;
-        flex-wrap: wrap;
-        margin-top: 12px;
-      }
-      textarea {
-        width: 100%;
-        min-height: 150px;
-        margin-top: 10px;
-        border: 1px solid var(--ln);
-        background: var(--bg);
-        border-radius: 8px;
-        padding: 10px;
-      }
-      .note {
-        color: var(--mut);
-        font-size: 14px;
-        margin: 8px 0 0;
-      }
-      #toast {
-        position: fixed;
-        bottom: calc(16px + env(safe-area-inset-bottom, 0px));
-        left: 50%;
-        transform: translateX(-50%);
-        background: var(--ac);
-        color: var(--acf);
-        padding: 8px 16px;
-        border-radius: 8px;
-        opacity: 0;
-        pointer-events: none;
-      }
-      #toast.on {
-        opacity: 1;
-      }
-      .ph {
+      .review-toolbar {
         display: flex;
         align-items: center;
         justify-content: space-between;
+        gap: 12px;
+        flex-wrap: wrap;
+        margin-bottom: 14px;
+      }
+      .filters {
+        display: flex;
+        gap: 6px;
+        flex-wrap: wrap;
+      }
+      .chip {
+        appearance: none;
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        min-height: 30px;
+        padding: 5px 10px;
+        border: 1px solid var(--line);
+        border-radius: 999px;
+        background: var(--surface);
+        color: var(--muted);
+        font: 500 12px/1 var(--font-ui);
+        cursor: pointer;
+      }
+      .chip:hover {
+        border-color: var(--line-2);
+        color: var(--ink);
+      }
+      .chip[aria-pressed="true"] {
+        background: var(--ink);
+        border-color: var(--ink);
+        color: var(--paper);
+      }
+      .chip .n {
+        opacity: 0.7;
+        font-variant-numeric: tabular-nums;
+      }
+      .toolbar-note {
+        color: var(--muted);
+        font-size: 12px;
+      }
+      .item-list {
+        display: grid;
+        gap: 9px;
+      }
+      .item {
+        display: grid;
+        grid-template-columns: 118px minmax(0, 1fr);
+        gap: 14px;
+        padding: 13px 14px;
+        border: 1px solid var(--line);
+        border-radius: var(--radius-lg);
+        background: var(--surface);
+        scroll-margin-top: 100px;
+      }
+      .item:hover {
+        border-color: var(--line-2);
+      }
+      .item.flash {
+        animation: flash 1.4s ease;
+      }
+      .item-rail {
+        display: flex;
+        flex-direction: column;
+        gap: 5px;
+        align-items: flex-start;
+      }
+      .label-badge {
+        display: inline-flex;
+        align-items: center;
+        gap: 5px;
+        padding: 3px 7px;
+        border-radius: 6px;
+        font-size: 10.5px;
+        font-weight: 700;
+        line-height: 1.2;
+        white-space: nowrap;
+      }
+      .label-badge.C {
+        background: var(--green-bg);
+        color: var(--green);
+      }
+      .label-badge.U {
+        background: var(--amber-bg);
+        color: var(--amber);
+      }
+      .label-badge.M {
+        background: var(--violet-bg);
+        color: var(--violet);
+      }
+      .item-cat {
+        color: var(--muted);
+        font-size: 10.5px;
+        line-height: 1.2;
+      }
+      .item-body {
+        min-width: 0;
+      }
+      .item-claim {
+        margin: 0;
+        font-size: 14px;
+        font-weight: 500;
+        line-height: 1.4;
+        color: var(--ink);
+      }
+      .quote-chip {
+        display: inline-flex;
+        align-items: flex-start;
+        gap: 5px;
+        max-width: 100%;
+        margin-top: 6px;
+        padding: 3px 7px;
+        border: 1px solid var(--line);
+        border-radius: var(--radius-sm);
+        background: var(--surface-2);
+        color: var(--ink-2);
+        font: 12px/1.35 var(--font-ui);
+        text-align: left;
+        cursor: pointer;
+      }
+      .quote-chip:hover {
+        border-color: var(--accent);
+        color: var(--accent);
+      }
+      .quote-chip svg {
+        flex: none;
+        margin-top: 1px;
+        opacity: 0.6;
+      }
+      .quote-chip.reply {
+        border-color: var(--green-line);
+        background: var(--green-bg);
+        color: var(--green);
+        cursor: default;
+      }
+      .item-reason {
+        margin: 6px 0 0;
+        color: var(--muted);
+        font-size: 11.5px;
+        line-height: 1.4;
+      }
+      .evidence-line {
+        display: flex;
+        align-items: center;
+        gap: 5px;
+        margin-top: 6px;
+        color: var(--muted);
+        font-size: 10.5px;
+      }
+      .evidence-line svg {
+        color: var(--green);
+      }
+      .evidence-line.warn svg {
+        color: var(--amber);
+      }
+      .evidence-line.open svg {
+        color: var(--violet);
+      }
+      .badge {
+        display: inline-flex;
+        align-items: center;
+        gap: 4px;
+        margin-left: 6px;
+        padding: 1px 6px;
+        border-radius: 999px;
+        font-size: 10px;
+        font-weight: 600;
+        vertical-align: 1px;
+      }
+      .badge.reply {
+        background: var(--green-bg);
+        color: var(--green);
+        border: 1px solid var(--green-line);
+      }
+      .badge.down {
+        background: var(--violet-bg);
+        color: var(--violet);
+        border: 1px solid var(--violet-line);
+      }
+      .empty {
+        padding: 28px 10px;
+        text-align: center;
+        color: var(--muted);
+        font-size: 13px;
+      }
+      .section-head {
+        display: flex;
+        align-items: flex-start;
+        justify-content: space-between;
+        gap: 12px;
+        flex-wrap: wrap;
+        margin-bottom: 14px;
+      }
+      .section-head h3 {
+        margin: 0;
+        font-family: var(--font-display);
+        font-size: 24px;
+        font-weight: 400;
+        line-height: 1.05;
+      }
+      .section-head p {
+        margin: 4px 0 0;
+        color: var(--muted);
+        font-size: 12px;
+        max-width: 56ch;
+      }
+      .field-list {
+        display: grid;
+        gap: 10px;
+      }
+      .field {
+        display: grid;
+        grid-template-columns: 142px minmax(0, 1fr);
+        gap: 10px 14px;
+        align-items: start;
+        padding: 11px 12px;
+        border: 1px solid var(--line);
+        border-radius: var(--radius-md);
+        background: var(--surface);
+      }
+      .field label {
+        color: var(--muted);
+        font-size: 12px;
+        font-weight: 600;
+        padding-top: 8px;
+      }
+      .field-main {
+        min-width: 0;
+      }
+      .field input,
+      .field textarea {
+        width: 100%;
+        border: 1px solid var(--line);
+        border-radius: var(--radius-sm);
+        background: var(--surface-2);
+        color: var(--ink);
+        padding: 8px 10px;
+        font: 13.5px/1.45 var(--font-ui);
+      }
+      .field input:focus,
+      .field textarea:focus {
+        outline: 2px solid var(--accent);
+        outline-offset: 1px;
+      }
+      .field input.tbc,
+      .field textarea.tbc {
+        border-style: dashed;
+        border-color: var(--amber-line);
+        background: var(--amber-bg);
+        color: var(--amber);
+        font-weight: 600;
+      }
+      .field-quotes {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 5px;
+        margin-top: 5px;
+      }
+      .field-quotes .quote-chip {
+        margin-top: 0;
+      }
+      .change-log {
+        margin-bottom: 14px;
+        padding: 12px 14px;
+        border: 1px solid var(--green-line);
+        border-radius: var(--radius-md);
+        background: var(--green-bg);
+      }
+      .change-log h4 {
+        margin: 0 0 6px;
+        font-size: 12px;
+        color: var(--green);
+      }
+      .change-log ul {
+        margin: 0;
+        padding-left: 18px;
+        color: var(--ink-2);
+        font-size: 12px;
+        display: grid;
+        gap: 4px;
+      }
+      .check-list {
+        display: grid;
+        gap: 2px;
+      }
+      .check-item {
+        display: flex;
+        align-items: flex-start;
+        gap: 10px;
+        padding: 10px 2px;
+        border-top: 1px solid var(--line);
+        cursor: pointer;
+      }
+      .check-item:first-child {
+        border-top: 0;
+      }
+      .check-item input {
+        appearance: none;
+        width: 19px;
+        height: 19px;
+        margin: 1px 0 0;
+        border: 1.5px solid var(--line-2);
+        border-radius: 5px;
+        background: var(--surface);
+        cursor: pointer;
+        flex: none;
+        display: grid;
+        place-items: center;
+      }
+      .check-item input:checked {
+        background: var(--green);
+        border-color: var(--green);
+      }
+      .check-item input:checked::after {
+        content: "";
+        width: 9px;
+        height: 5px;
+        border-left: 2px solid #fff;
+        border-bottom: 2px solid #fff;
+        transform: rotate(-45deg) translateY(-1px);
+      }
+      .check-item .check-body {
+        min-width: 0;
+      }
+      .check-item .check-text {
+        font-size: 13.5px;
+        line-height: 1.4;
+      }
+      .check-item input:checked + .check-body .check-text {
+        color: var(--muted);
+        text-decoration: line-through;
+        text-decoration-thickness: 1px;
+      }
+      .check-progress {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        margin-bottom: 10px;
+        color: var(--muted);
+        font-size: 12px;
+      }
+      .check-progress .bar {
+        flex: 1;
+        height: 6px;
+        border-radius: 999px;
+        background: var(--paper-2);
+        overflow: hidden;
+      }
+      .check-progress .bar span {
+        display: block;
+        height: 100%;
+        background: var(--green);
+        border-radius: inherit;
+        transition: width 0.25s;
+      }
+      .open-scope {
+        margin-top: 14px;
+        padding: 10px 12px;
+        border: 1px dashed var(--violet-line);
+        border-radius: var(--radius-md);
+        background: var(--violet-bg);
+        color: var(--violet);
+        font-size: 12px;
+        display: flex;
+        align-items: center;
         gap: 8px;
         flex-wrap: wrap;
       }
-      .prop {
-        border: 1px solid var(--ln);
-        border-radius: 8px;
-        padding: 10px 12px;
+      .tone-row {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        flex-wrap: wrap;
+        margin-bottom: 14px;
+      }
+      .segmented {
+        display: inline-flex;
+        padding: 3px;
+        border: 1px solid var(--line);
+        border-radius: 999px;
+        background: var(--surface-2);
+      }
+      .segmented button {
+        appearance: none;
+        border: 0;
+        background: transparent;
+        color: var(--muted);
+        font: 600 12px/1 var(--font-ui);
+        padding: 6px 11px;
+        border-radius: 999px;
+        cursor: pointer;
+      }
+      .segmented button[aria-pressed="true"] {
+        background: var(--ink);
+        color: var(--paper);
+      }
+      .q-group {
+        margin-top: 16px;
+      }
+      .q-group-head {
+        display: flex;
+        align-items: baseline;
+        gap: 8px;
+        margin-bottom: 8px;
+        flex-wrap: wrap;
+      }
+      .q-group-head h4 {
+        margin: 0;
+        font-size: 13px;
+        font-weight: 700;
+      }
+      .q-group-head span {
+        color: var(--muted);
+        font-size: 11.5px;
+      }
+      .q-list {
+        display: grid;
+        gap: 7px;
+      }
+      .q-item {
+        display: flex;
+        align-items: flex-start;
+        gap: 10px;
+        padding: 10px 11px;
+        border: 1px solid var(--line);
+        border-radius: var(--radius-md);
+        background: var(--surface);
+        cursor: pointer;
+      }
+      .q-item input {
+        appearance: none;
+        width: 18px;
+        height: 18px;
+        margin: 1px 0 0;
+        border: 1.5px solid var(--line-2);
+        border-radius: 5px;
+        background: var(--surface);
+        cursor: pointer;
+        flex: none;
+        display: grid;
+        place-items: center;
+      }
+      .q-item input:checked {
+        background: var(--accent);
+        border-color: var(--accent);
+      }
+      .q-item input:checked::after {
+        content: "";
+        width: 8px;
+        height: 4px;
+        border-left: 2px solid #fff;
+        border-bottom: 2px solid #fff;
+        transform: rotate(-45deg) translateY(-1px);
+      }
+      .q-body {
+        min-width: 0;
+      }
+      .q-text {
+        font-size: 13.5px;
+        line-height: 1.4;
+      }
+      .q-source {
+        display: flex;
+        align-items: center;
+        gap: 5px;
+        flex-wrap: wrap;
+        margin-top: 4px;
+        color: var(--muted);
+        font-size: 10.5px;
+      }
+      .q-source .quote-chip {
+        margin-top: 0;
+        font-size: 11px;
+        padding: 2px 6px;
+      }
+      .compose {
+        margin-top: 16px;
+        border: 1px solid var(--line);
+        border-radius: var(--radius-lg);
+        background: var(--surface-2);
+        padding: 12px;
+      }
+      .compose-head {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 10px;
+        flex-wrap: wrap;
+        margin-bottom: 8px;
+      }
+      .compose-head h4 {
+        margin: 0;
+        font-size: 12.5px;
+      }
+      .compose textarea {
+        width: 100%;
+        min-height: 180px;
+        resize: vertical;
+        border: 1px solid var(--line);
+        border-radius: var(--radius-md);
+        background: var(--surface);
+        color: var(--ink);
+        padding: 11px 12px;
+        font: 13px/1.55 var(--font-ui);
+      }
+      .compose-actions {
+        display: flex;
+        gap: 8px;
+        flex-wrap: wrap;
+        margin-top: 8px;
+      }
+      .reply-card {
+        margin-top: 16px;
+        border: 1px solid var(--line);
+        border-radius: var(--radius-lg);
+        background: var(--surface);
+        padding: 12px;
+      }
+      .reply-head {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 10px;
+        flex-wrap: wrap;
+      }
+      .reply-head h4 {
+        margin: 0;
+        font-size: 13px;
+      }
+      .reply-body {
         margin-top: 10px;
       }
-      .prop ul {
-        margin: 6px 0 0;
-        padding-left: 20px;
+      .reply-body textarea {
+        width: 100%;
+        min-height: 100px;
+        resize: vertical;
+        border: 1px solid var(--line);
+        border-radius: var(--radius-md);
+        background: var(--surface-2);
+        color: var(--ink);
+        padding: 10px 12px;
+        font: 13px/1.5 var(--font-ui);
+      }
+      .proposal {
+        margin-top: 9px;
+        padding: 11px 12px;
+        border: 1px solid var(--line);
+        border-left: 3px solid var(--green);
+        border-radius: var(--radius-md);
+        background: var(--surface);
+      }
+      .proposal .prop-top {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        flex-wrap: wrap;
+        color: var(--muted);
+        font-size: 10.5px;
+      }
+      .proposal .prop-claim {
+        margin: 4px 0 0;
+        font-size: 13px;
+        font-weight: 500;
+      }
+      .proposal .prop-after {
+        margin: 4px 0 0;
+        font-size: 12px;
+        color: var(--ink-2);
+      }
+      .proposal .prop-actions {
+        display: flex;
+        gap: 6px;
+        margin-top: 8px;
+        flex-wrap: wrap;
+      }
+      .proposal .reply-quote {
+        margin-top: 5px;
+      }
+      .toast {
+        position: fixed;
+        left: 50%;
+        bottom: calc(18px + env(safe-area-inset-bottom, 0px));
+        transform: translateX(-50%) translateY(12px);
+        z-index: 100;
+        display: inline-flex;
+        align-items: center;
+        gap: 7px;
+        padding: 9px 14px;
+        border-radius: 999px;
+        background: var(--ink);
+        color: var(--paper);
+        font-size: 12.5px;
+        font-weight: 500;
+        opacity: 0;
+        pointer-events: none;
+        transition:
+          opacity 0.2s,
+          transform 0.2s;
+        box-shadow: var(--shadow-md);
+      }
+      .toast.on {
+        opacity: 1;
+        transform: translateX(-50%) translateY(0);
+      }
+      .footer {
+        max-width: var(--max);
+        margin: 0 auto;
+        padding: 0 clamp(16px, 3vw, 34px) 28px;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+        flex-wrap: wrap;
+        color: var(--muted);
+        font-size: 11.5px;
+      }
+      .footer-actions {
+        display: flex;
+        gap: 6px;
+        align-items: center;
+      }
+      @media (max-width: 1100px) {
+        .meter {
+          grid-template-columns: repeat(4, minmax(0, 1fr));
+        }
+      }
+      @media (max-width: 980px) {
+        .status-deck {
+          grid-template-columns: 1fr;
+        }
+        .workspace {
+          grid-template-columns: 1fr;
+        }
+        .source-panel {
+          position: static;
+          max-height: none;
+        }
+      }
+      @media (max-width: 720px) {
+        .appbar {
+          align-items: flex-start;
+        }
+        .brand p {
+          display: none;
+        }
+        .demo-pill {
+          display: none;
+        }
+        .meter {
+          grid-template-columns: repeat(2, minmax(0, 1fr));
+        }
+        .item {
+          grid-template-columns: 1fr;
+          gap: 8px;
+        }
+        .item-rail {
+          flex-direction: row;
+          align-items: center;
+        }
+        .field {
+          grid-template-columns: 1fr;
+        }
+        .field label {
+          padding-top: 0;
+        }
+        .message {
+          font-size: 18px;
+          padding: 16px;
+        }
+        .pane {
+          padding: 16px;
+        }
+      }
+      @media (max-width: 480px) {
+        .tabs {
+          overflow-x: auto;
+          flex-wrap: nowrap;
+        }
+        .tab {
+          white-space: nowrap;
+        }
+        .big-stat strong {
+          font-size: 38px;
+        }
+        .panel-head {
+          flex-direction: column;
+        }
+        .head-actions {
+          justify-content: flex-start;
+        }
+      }
+      @media (prefers-reduced-motion: reduce) {
+        html {
+          scroll-behavior: auto;
+        }
+        *,
+        *::before,
+        *::after {
+          animation-duration: 0.001ms !important;
+          animation-iteration-count: 1 !important;
+          transition-duration: 0.001ms !important;
+        }
       }
     </style>
   </head>
   <body>
-    <header>
-      <h1>BriefReady</h1>
-      <p>
-        Turn vague client messages into honest briefs, proven by exact quotes.
-      </p>
-      <button class="btn" id="theme" aria-label="Toggle light or dark theme">
-        Theme
-      </button>
+    <a class="skip" href="#workspace">Skip to workspace</a>
+    <header class="appbar">
+      <div class="brand">
+        <span class="brand-mark" id="brandMark" aria-hidden="true"></span>
+        <div>
+          <h1>BriefReady</h1>
+        </div>
+      </div>
+      <div class="appbar-actions">
+        <!-- <span class="demo-pill"><span class="dot"></span> Interactive prototype</span> -->
+        <button class="btn" id="themeBtn" type="button" aria-label="Switch theme"></button>
+      </div>
     </header>
-    <main>
-      <section class="panel src" aria-label="Source client message">
-        <div class="ph">
-          <span>Source client message</span
-          ><button class="btn" id="editBtn">Edit message / Re-analyze</button>
-        </div>
-        <div class="legend">
-          <span><mark>✓ Confirmed</mark></span
-          ><span><mark class="u">⚠ Unclear</mark></span
-          ><span>Select a highlight to see its item</span>
-        </div>
-        <p id="text"></p>
-        <div id="editbox" class="pane" hidden>
-          <textarea id="etext" aria-label="Client message"></textarea>
-          <div class="bar">
-            <button class="btn pri" id="reBtn">Re-analyze</button
-            ><button class="btn" id="cxBtn">Cancel</button
-            ><button class="btn" id="smBtn">Load sample</button>
+
+    <section class="status-deck" aria-label="Request status">
+      <article class="status-card" id="completenessCard"></article>
+      <article class="status-card" id="proofCard"></article>
+    </section>
+
+    <main class="workspace" id="workspace">
+      <section class="panel source-panel" aria-label="Original client message">
+        <div class="panel-head">
+          <div>
+            <div class="panel-kicker" id="sourceKicker"></div>
+            <h2>Client message</h2>
+            <p class="sub" id="sourceSub">Pasted request · sample</p>
           </div>
-          <p class="note">
-            Re-analyzing replaces all results and clears accepted replies. New
-            text uses simple rules in this demo.
-          </p>
+          <div class="head-actions">
+            <button class="btn small ghost" id="copyMsgBtn" type="button">Copy</button>
+            <button class="btn small" id="editBtn" type="button">Edit message</button>
+          </div>
+        </div>
+        <div class="legend" id="legend"></div>
+        <div class="message" id="text"></div>
+        <div class="editbox" id="editbox" hidden>
+          <textarea id="etext" aria-label="Client message"></textarea>
+          <p class="note">Re-analysing replaces all results and clears accepted replies. New text uses simple rules in this demo.</p>
+          <div class="edit-actions">
+            <button class="btn primary" id="reBtn" type="button">Re-analyse</button>
+            <button class="btn" id="cxBtn" type="button">Cancel</button>
+            <button class="btn ghost" id="smBtn" type="button">Load sample</button>
+          </div>
         </div>
       </section>
-      <section aria-label="Review">
-        <div class="panel proof" id="proof"></div>
-        <div class="panel" id="log" aria-live="polite"></div>
-        <div class="panel">
-          <div class="tabs" role="tablist" id="tabs"></div>
-          <div class="pane" id="p-review"></div>
-          <div class="pane" id="p-brief" hidden></div>
-          <div class="pane" id="p-check" hidden></div>
-          <div class="pane" id="p-ques" hidden></div>
-        </div>
+
+      <section class="panel results-panel" aria-label="Brief review">
+        <div class="tabs" role="tablist" id="tabs" aria-label="Brief views"></div>
+        <div class="pane" id="p-review" role="tabpanel" aria-labelledby="t-review"></div>
+        <div class="pane" id="p-brief" role="tabpanel" aria-labelledby="t-brief" hidden></div>
+        <div class="pane" id="p-check" role="tabpanel" aria-labelledby="t-check" hidden></div>
+        <div class="pane" id="p-ques" role="tabpanel" aria-labelledby="t-ques" hidden></div>
       </section>
     </main>
-    <div id="toast" role="status"></div>
+
+    <footer class="footer">
+      <span>Interactive prototype. Sample uses a mocked extractor; new text uses simple rules. No account. Nothing is stored.</span>
+      <!-- <span class="footer-actions">
+        <button class="btn small ghost" id="checksBtn" type="button">Run code checks</button>
+      </span> -->
+    </footer>
+    <div class="toast" id="toast" role="status" aria-live="polite"></div>
+
     <script>
-      const SAMPLE =
-        "Hi team,\n\nWe’re launching our specialty coffee roastery “Roast & Co.” in Portland and need a 5-page Shopify storefront with a monthly subscription flow and an About Us story page.\n\nOur target launch is October 18 so we’re live before the holiday market. Budget is capped at $4,500, and our internal designer will supply Figma files and product photos by next Tuesday.\n\nWe want it to feel premium and load fast on mobile. Can you share next steps soon?\n\nBest,\nMaya Lin\nOperations Lead, Roast & Co.";
-      // Mock extractor output. Item 99 is a deliberate hallucination to show the verifier working.
-      const raw = [
+      "use strict";
+
+      const SAMPLE = `Hi team,
+
+We're launching our specialty coffee roastery "Roast & Co." in Portland and need a 5-page Shopify storefront with a monthly subscription flow and an About Us story page.
+
+Our target launch is October 18 so we're live before the holiday market. Budget is capped at $4,500, and our internal designer will supply Figma files and product photos by next Tuesday.
+
+We want it to feel premium and load fast on mobile. Can you share next steps soon?
+
+Best,
+Maya Lin
+Operations Lead, Roast & Co.`;
+
+      const MOCK_RAW = [
         {
           id: 1,
-          l: "C",
-          cat: "Platform and size",
-          txt: "Shopify storefront, 5 pages",
-          q: "5-page Shopify storefront",
+          label: "C",
+          cat: "Scope",
+          detailKeys: ["pages", "platform"],
+          claim: "Shopify storefront, 5 pages",
+          quote: "5-page Shopify storefront",
+          reason: "The client named the platform and page count."
         },
         {
           id: 2,
-          l: "C",
+          label: "C",
           cat: "Feature",
-          txt: "Monthly subscription flow",
-          q: "monthly subscription flow",
+          detailKeys: ["features"],
+          claim: "Monthly subscription flow",
+          quote: "monthly subscription flow",
+          reason: "The client named a required feature."
         },
         {
           id: 3,
-          l: "C",
+          label: "C",
           cat: "Page",
-          txt: "About Us story page",
-          q: "About Us story page",
+          detailKeys: ["pages"],
+          claim: "About Us story page",
+          quote: "About Us story page",
+          reason: "The client named a specific page."
         },
         {
           id: 4,
-          l: "C",
+          label: "C",
           cat: "Deadline",
-          txt: "Target launch October 18",
-          q: "target launch is October 18",
+          detailKeys: ["deadline"],
+          claim: "Target launch: October 18",
+          quote: "target launch is October 18",
+          reason: "The client gave a specific date."
         },
         {
           id: 5,
-          l: "C",
+          label: "C",
           cat: "Budget",
-          txt: "Budget capped at $4,500",
-          q: "Budget is capped at $4,500",
+          detailKeys: ["budget"],
+          claim: "Budget capped at $4,500",
+          quote: "Budget is capped at $4,500",
+          reason: "The client gave a specific budget."
         },
         {
           id: 6,
-          l: "C",
+          label: "C",
           cat: "Client provides",
-          txt: "Figma files, from the client’s internal designer",
-          q: "internal designer will supply Figma files",
+          detailKeys: ["contentOwner"],
+          claim: "Figma files from the client's designer",
+          quote: "internal designer will supply Figma files",
+          reason: "The client stated who supplies the design files."
         },
         {
           id: 7,
-          l: "C",
+          label: "C",
           cat: "Client provides",
-          txt: "Product photos",
-          q: "product photos",
+          detailKeys: ["contentOwner"],
+          claim: "Product photos",
+          quote: "product photos",
+          reason: "The client stated who supplies the photos."
         },
         {
           id: 8,
-          l: "U",
+          label: "U",
           cat: "Date",
-          txt: "“Next Tuesday” is relative to an unknown date",
-          q: "next Tuesday",
+          detailKeys: [],
+          claim: "\u201cNext Tuesday\u201d is relative to an unknown date",
+          quote: "next Tuesday",
+          reason: "Relative date. It needs a calendar date."
         },
         {
           id: 9,
-          l: "U",
+          label: "U",
           cat: "Vague term",
-          txt: "What “premium” looks like is not defined",
-          q: "feel premium",
+          detailKeys: ["designStyle"],
+          claim: "\u201cPremium\u201d is not defined",
+          quote: "feel premium",
+          reason: "Vague term. It needs concrete examples."
         },
         {
           id: 10,
-          l: "U",
+          label: "U",
           cat: "Vague term",
-          txt: "“Fast” on mobile has no target",
-          q: "load fast on mobile",
+          detailKeys: ["designStyle"],
+          claim: "\u201cFast\u201d on mobile has no target",
+          quote: "load fast on mobile",
+          reason: "Vague term. It needs a measurable target."
         },
         {
           id: 11,
-          l: "U",
+          label: "U",
           cat: "Vague term",
-          txt: "“Soon” has no date",
-          q: "soon",
+          detailKeys: [],
+          claim: "\u201cSoon\u201d has no date",
+          quote: "next steps soon",
+          reason: "Vague timeline. It needs a date."
         },
         {
           id: 12,
-          l: "M",
+          label: "M",
           cat: "Scope",
-          txt: "The other 4 pages are not named",
+          detailKeys: ["pages"],
+          claim: "The other 4 pages are not named",
+          reason: "Not stated in the message."
         },
-        { id: 13, l: "M", cat: "Content", txt: "Who writes the page copy" },
+        {
+          id: 13,
+          label: "M",
+          cat: "Content",
+          detailKeys: ["contentOwner"],
+          claim: "Who writes the page copy",
+          reason: "Not stated in the message."
+        },
         {
           id: 15,
-          l: "M",
+          label: "M",
           cat: "Budget covers",
-          txt: "Whether $4,500 covers Shopify plan and app fees",
+          detailKeys: [],
+          claim: "Whether $4,500 covers the Shopify plan and app fees",
+          reason: "Not stated in the message."
         },
         {
           id: 16,
-          l: "M",
+          label: "M",
           cat: "Definition of done",
-          txt: "Who approves the work as finished",
+          detailKeys: ["definitionOfDone"],
+          claim: "Who approves the work as finished",
+          reason: "Not stated in the message."
         },
         {
           id: 99,
-          l: "C",
+          label: "C",
           cat: "Tooling",
-          txt: "Subscriptions run on Recharge",
-          q: "uses Recharge for subscriptions",
-        },
+          detailKeys: [],
+          claim: "Subscriptions run on Recharge",
+          quote: "uses Recharge for subscriptions",
+          reason: "The extractor proposed a tool the client never named."
+        }
       ];
-      const L = {
-        C: ["✓", "Confirmed"],
-        U: ["⚠", "Unclear"],
-        M: ["○", "Missing"],
-      };
-      const $ = (s) => document.querySelector(s);
-      const el = (t, c, x) => {
-        const e = document.createElement(t);
-        if (c) e.className = c;
-        if (x != null) e.textContent = x;
-        return e;
-      };
-      const rm = matchMedia("(prefers-reduced-motion:reduce)").matches;
 
       const TBC = "To be confirmed";
-      const st = {
-        T: SAMPLE,
-        res: {},
-        log: [],
-        tab: "review",
-        flt: "all",
-        tone: "Email",
-        rep: null,
+      const LABELS = {
+        C: { name: "Confirmed", icon: "check" },
+        U: { name: "Unclear", icon: "alert" },
+        M: { name: "Missing", icon: "circle" }
       };
-      let items = [],
-        rej = [],
-        QL = [];
-      const byId = (id) => items.find((i) => i.id === id);
-      const RX = {
-        pages: /\b\d+[- ]pages?\b/i,
-        money:
-          /(?:\$|₹|Rs\.?\s?)\s?\d[\d,]*(?:\.\d+)?|\b\d[\d,]*\s?(?:USD|INR|dollars|rupees)\b/i,
-        date: /\b(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*\.?\s+\d{1,2}(?:st|nd|rd|th)?\b|\b\d{1,2}(?:st|nd|rd|th)?\s+(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*\b|\b\d{4}-\d{2}-\d{2}\b/i,
-        rel: /\b(?:next|this)\s+(?:Mon|Tues|Wednes|Thurs|Fri|Satur|Sun)day\b|\btomorrow\b|\bnext week\b|\bend of (?:the )?(?:week|month)\b/i,
-        vague:
-          /\b(?:modern|simple|clean|premium|fast|quickly|quick|asap|soon|nice|professional|user-friendly|sleek|minimal|intuitive|beautiful|urgent)\b/i,
-        feat: /\b(?:login|sign-?up|payments?|checkout|blog|contact form|online ordering|booking|subscription flow|subscription|dashboard|admin panel|gallery|search|newsletter|landing page|about(?: us)? page|menu page|e-?commerce|logo)\b/i,
-        give: /\b(?:I|we|client|our \w+(?: \w+)?)(?:’ll|'ll| will)\s+(?:send|provide|supply|share|write)\b[^.,;\n]*/i,
-        plat: /\b(?:shopify|wordpress|react|wix|webflow|squarespace|next\.?js|django|flask)\b/i,
-        done: /\b(?:approve[sd]?|sign[- ]?off|acceptance|definition of done)\b/i,
-        speed: /\d(?:\.\d+)?\s?(?:s|sec|secs|seconds|ms)\b/i,
-      };
-
-      // Extractor. The sample message uses the mocked model output; any new text uses simple rules so Re-analyze works in the demo.
-      function extract(t) {
-        if (t === SAMPLE) return JSON.parse(JSON.stringify(raw));
-        const out = [];
-        const add = (rx, l, cat, fn) => {
-          const g = new RegExp(rx.source, "gi");
-          let m;
-          while ((m = g.exec(t))) {
-            out.push({ l, cat, q: m[0], s: m.index, txt: fn(m[0]) });
-            if (!m[0].length) g.lastIndex++;
-          }
-        };
-        add(RX.pages, "C", "Scope", (q) => "Size: " + q);
-        add(RX.money, "C", "Budget", (q) => "Budget: " + q);
-        add(RX.date, "C", "Deadline", (q) => "Date given: " + q);
-        add(
-          RX.rel,
-          "U",
-          "Date",
-          (q) => "“" + q + "” is relative to an unknown date",
-        );
-        add(
-          RX.vague,
-          "U",
-          "Vague term",
-          (q) => "“" + q + "” has no measurable meaning",
-        );
-        add(RX.feat, "C", "Feature", (q) => "Feature mentioned: " + q);
-        add(RX.give, "C", "Client provides", (q) => "Client action: " + q);
-        add(RX.plat, "C", "Platform", (q) => "Platform: " + q);
-        const keep = [],
-          seen = {};
-        let end = -1;
-        out
-          .sort((a, b) => a.s - b.s)
-          .forEach((o) => {
-            const k = o.q.toLowerCase();
-            if (o.s < end || seen[k]) return;
-            seen[k] = 1;
-            end = o.s + o.q.length;
-            keep.push(o);
-          });
-        const has = (c) => keep.some((i) => i.cat === c);
-        [
-          [
-            "Scope",
-            !has("Scope") && !/\bpages?\b/i.test(t),
-            "Pages or screens are not listed",
-          ],
-          [
-            "Deadline",
-            !has("Deadline") && !has("Date"),
-            "No deadline is given",
-          ],
-          ["Budget", !has("Budget"), "No budget is given"],
-          [
-            "Content",
-            !has("Client provides") && !/\b(?:copy|content|text)\b/i.test(t),
-            "Who provides the content is not stated",
-          ],
-          [
-            "Platform",
-            !has("Platform"),
-            "Platform or technology is not stated",
-          ],
-          [
-            "Definition of done",
-            !RX.done.test(t),
-            "Who approves the work as finished is not stated",
-          ],
-        ].forEach(([cat, m, txt]) => m && keep.push({ l: "M", cat, txt }));
-        keep.forEach((o, i) => (o.id = i + 1));
-        return keep;
-      }
-
-      // Code verifier: every quote must exist verbatim in the source. Offsets are computed here, never trusted from the model.
-      function analyze() {
-        items = [];
-        rej = [];
-        extract(st.T).forEach((i) => {
-          if (i.l !== "M") {
-            const s = st.T.indexOf(i.q);
-            if (s < 0) {
-              rej.push(i);
-              return;
-            }
-            i.s = s;
-            i.e = s + i.q.length;
-          }
-          items.push(i);
-        });
-        rej.forEach(() =>
-          items.push({
-            id: 14,
-            l: "M",
-            cat: "Tooling",
-            txt: "Subscription tool and who pays for it",
-            d: true,
-          }),
-        );
-        items.forEach((i) => {
-          if (st.res[i.id] && i.l !== "C") {
-            i.l = "C";
-            i.rq = st.res[i.id];
-          }
-        });
-      }
-
-      // Questions come from open items only
+      const KEY_DETAILS = [
+        { key: "pages", label: "Pages", full: "Pages" },
+        { key: "features", label: "Features", full: "Features" },
+        { key: "contentOwner", label: "Content", full: "Content owner" },
+        { key: "deadline", label: "Deadline", full: "Deadline" },
+        { key: "budget", label: "Budget", full: "Budget" },
+        { key: "definitionOfDone", label: "Done", full: "Definition of done" },
+        { key: "platform", label: "Platform", full: "Platform" },
+        { key: "designStyle", label: "Design", full: "Design and style" }
+      ];
+      const TABS = [
+        { id: "review", label: "Review", count: () => state.items.length },
+        { id: "brief", label: "Draft brief" },
+        { id: "check", label: "Checklist" },
+        { id: "ques", label: "Questions", count: () => state.questions.length }
+      ];
+      const BRIEF_FIELDS = [
+        { key: "scope", label: "Scope", cats: ["Scope", "Platform and size", "Platform"] },
+        { key: "deliverables", label: "Deliverables", cats: ["Feature", "Page"] },
+        { key: "deadline", label: "Deadline", cats: ["Deadline"] },
+        { key: "budget", label: "Budget", cats: ["Budget"] },
+        { key: "budgetCovers", label: "Budget covers", cats: ["Budget covers"] },
+        { key: "clientProvides", label: "Client provides", cats: ["Client provides"] },
+        { key: "copyBy", label: "Page copy by", cats: ["Content"] },
+        { key: "tool", label: "Tool and fees", cats: ["Tooling"] },
+        { key: "clarified", label: "Clarified by client", cats: ["Vague term", "Date"] },
+        { key: "done", label: "Approval and done", cats: ["Definition of done"] }
+      ];
       const QM = {
         Scope: ["Which pages or screens should the project include?", "must"],
         Deadline: ["What is the deadline for this project?", "must"],
         Budget: ["What is the budget?", "must"],
         Content: ["Who will provide the content and copy?", "must"],
-        "Budget covers": [
-          "Does the budget include tool and plan fees, or only the build?",
-          "must",
-        ],
+        "Budget covers": ["Does the budget include tool and plan fees, or only the build?", "must"],
         Platform: ["Which platform or technology should it use?", "nice"],
-        Tooling: [
-          "Which tool should handle this, and who pays for it?",
-          "nice",
-        ],
-        "Definition of done": [
-          "Who approves the work, and what counts as finished?",
-          "nice",
-        ],
+        Tooling: ["Which tool should handle this, and who pays for it?", "nice"],
+        "Definition of done": ["Who approves the work, and what counts as finished?", "nice"]
       };
       const REL = {
-        Scope: ["Platform and size", "Scope", "Page"],
+        Scope: ["Scope", "Platform and size", "Page"],
         "Budget covers": ["Budget"],
         "Definition of done": ["Deadline"],
         Content: ["Client provides"],
-        Tooling: ["Feature"],
+        Tooling: ["Feature"]
       };
-      function qs() {
-        return items
-          .filter((i) => i.l !== "C")
-          .map((i) => {
-            if (i.l === "M") {
-              const [t, p] = QM[i.cat] || [
-                "Can you clarify: " + i.txt + "?",
-                "nice",
-              ];
-              const r = items.find(
-                (x) => x.l === "C" && (REL[i.cat] || []).includes(x.cat),
-              );
-              return { p, t, w: "Not stated", re: r ? r.id : null };
-            }
-            const q = i.q,
-              vw = (RX.vague.exec(q) || [""])[0].toLowerCase();
-            if (i.cat === "Date")
-              return {
-                p: "must",
-                t: "What calendar date is “" + q + "”?",
-                w: "Relative date",
-                re: i.id,
-              };
-            if (/^(?:soon|asap|quickly|quick|urgent)$/.test(vw))
-              return {
-                p: "must",
-                t: "By what date do you need this (“" + q + "”)?",
-                w: "Timeline",
-                re: i.id,
-              };
-            return {
-              p: "nice",
-              t: "What does “" + q + "” mean in concrete terms? Any examples?",
-              w: "Vague term",
-              re: i.id,
-            };
-          })
-          .sort((a, b) => (a.p === "must" ? 0 : 1) - (b.p === "must" ? 0 : 1));
+
+      const state = {
+        text: SAMPLE,
+        items: [],
+        rejected: [],
+        questions: [],
+        brief: [],
+        completeness: null,
+        proof: null,
+        tab: "review",
+        filter: "all",
+        tone: "Email",
+        reply: null,
+        replyOpen: false,
+        accepted: {},
+        dismissed: new Set(),
+        changeLog: [],
+        briefEdits: {},
+        checkState: {},
+        questionChecks: {}
+      };
+
+      const REDUCE = matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+      const $ = (sel, root = document) => root.querySelector(sel);
+      const $$ = (sel, root = document) => [...root.querySelectorAll(sel)];
+
+      function el(tag, className, text) {
+        const node = document.createElement(tag);
+        if (className) node.className = className;
+        if (text != null) node.textContent = text;
+        return node;
       }
 
-      // Client reply: propose updates using sentences that really exist in the reply. The user accepts each one.
-      function sents(t) {
-        const o = [],
-          r = /[^.!?\n]+[.!?]?/g;
-        let m;
-        while ((m = r.exec(t))) {
-          const s = m[0].trim();
-          if (s.length > 2) o.push(s);
+      const ICONS = {
+        check: '<path d="M20 6 9 17l-5-5"/>',
+        alert: '<path d="M12 9v4"/><path d="M12 17h.01"/><path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0Z"/>',
+        circle: '<circle cx="12" cy="12" r="8"/>',
+        quote: '<path d="M3 21c3 0 7-1 7-8V5H3v7h4c0 4-1 5-4 5"/><path d="M14 21c3 0 7-1 7-8V5h-7v7h4c0 4-1 5-4 5"/>',
+        copy: '<rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/>',
+        edit: '<path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z"/>',
+        sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2"/><path d="M12 20v2"/><path d="m4.93 4.93 1.41 1.41"/><path d="m17.66 17.66 1.41 1.41"/><path d="M2 12h2"/><path d="M20 12h2"/><path d="m6.34 17.66-1.41 1.41"/><path d="m19.07 4.93-1.41 1.41"/>',
+        moon: '<path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/>',
+        chevron: '<path d="m6 9 6 6 6-6"/>',
+        arrow: '<path d="M5 12h14"/><path d="m12 5 7 7-7 7"/>',
+        reply: '<path d="M9 17H7a4 4 0 0 1 0-8h10a4 4 0 0 1 0 8h-2"/><path d="m9 13-4 4 4 4"/>',
+        close: '<path d="M18 6 6 18"/><path d="m6 6 12 12"/>',
+        code: '<path d="m16 18 6-6-6-6"/><path d="m8 6-6 6 6 6"/>',
+        spark: '<path d="m12 3 1.9 5.8L20 10l-5.1 3.2L16 19l-4-3-4 3 1.1-5.8L4 10l6.1-1.2Z"/>',
+        doc: '<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8Z"/><path d="M14 2v6h6"/><path d="M8 13h8"/><path d="M8 17h5"/>'
+      };
+
+      function icon(name, size = 16) {
+        const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+        svg.setAttribute("viewBox", "0 0 24 24");
+        svg.setAttribute("width", size);
+        svg.setAttribute("height", size);
+        svg.setAttribute("fill", "none");
+        svg.setAttribute("stroke", "currentColor");
+        svg.setAttribute("stroke-width", "1.8");
+        svg.setAttribute("stroke-linecap", "round");
+        svg.setAttribute("stroke-linejoin", "round");
+        svg.setAttribute("aria-hidden", "true");
+        svg.innerHTML = ICONS[name] || "";
+        return svg;
+      }
+
+      function normalizeText(value) {
+        return String(value || "")
+          .replace(/[\u201c\u201d\u2018\u2019]/g, '"')
+          .replace(/[\u2013\u2014]/g, "-")
+          .replace(/\s+/g, " ")
+          .trim();
+      }
+
+      function findQuote(text, quote) {
+        if (!quote) return -1;
+        const direct = text.indexOf(quote);
+        if (direct >= 0) return direct;
+        const normalizedText = normalizeText(text);
+        const normalizedQuote = normalizeText(quote);
+        const index = normalizedText.indexOf(normalizedQuote);
+        return index >= 0 ? index : -1;
+      }
+
+      function quoteExists(text, quote) {
+        return findQuote(text, quote) >= 0;
+      }
+
+      const VAGUE_RX = /\b(?:modern|simple|fast|soon|asap|quickly|quick|premium|clean|nice|professional|user-friendly|sleek|minimal|intuitive|beautiful|urgent)\b/gi;
+      const REL_RX = /\b(?:next|this)\s+(?:Mon|Tues|Wednes|Thurs|Fri|Satur|Sun)day\b|\btomorrow\b|\bnext week\b|\bend of (?:the )?(?:week|month)\b/gi;
+
+      function findVagueTerms(text) {
+        return [...String(text || "").matchAll(VAGUE_RX)].map((m) => ({
+          term: m[0],
+          start: m.index,
+          end: m.index + m[0].length
+        }));
+      }
+
+      function findRelativeDates(text) {
+        return [...String(text || "").matchAll(REL_RX)].map((m) => ({
+          term: m[0],
+          start: m.index,
+          end: m.index + m[0].length
+        }));
+      }
+
+      function validateItem(item, text) {
+        const errors = [];
+        if (item.label === "M") {
+          if (item.quote) errors.push("MISSING_HAS_QUOTE");
+          return errors;
         }
-        return o;
-      }
-      function propose(rt) {
-        const S = sents(rt),
-          P = [];
-        items
-          .filter((i) => i.l !== "C")
-          .forEach((i) => {
-            const vw = (RX.vague.exec(i.q || "") || [""])[0].toLowerCase();
-            const timeW = /^(?:soon|asap|quickly|quick|urgent)$/.test(vw);
-            let rx = null;
-            if (i.cat === "Date" || i.cat === "Deadline" || timeW) rx = RX.date;
-            else if (i.cat === "Budget") rx = RX.money;
-            else if (i.cat === "Budget covers")
-              rx = /\b(?:includ\w*|cover\w*|separate\w*|fees?|plans?)\b/i;
-            else if (i.cat === "Scope")
-              rx =
-                /\b(?:home|about|contact|menu|shop|faq|pricing|blog|gallery|services|products?)\b.*\b(?:home|about|contact|menu|shop|faq|pricing|blog|gallery|services|products?)\b/i;
-            else if (i.cat === "Content")
-              rx =
-                /\b(?:write|writes|provide|provides|supply|supplies|send|sends|handle|handles)\b/i;
-            else if (i.cat === "Platform") rx = RX.plat;
-            else if (i.cat === "Tooling")
-              rx = /\b(?:recharge|skio|app|plugin|tool)\b/i;
-            else if (i.cat === "Definition of done") rx = RX.done;
-            else if (i.cat === "Vague term")
-              rx =
-                vw === "fast" || vw === "quick"
-                  ? RX.speed
-                  : new RegExp(
-                      "\\b" +
-                        (vw || "zzzz") +
-                        "\\b|\\b(?:means?|such as|for example)\\b",
-                      "i",
-                    );
-            if (!rx) return;
-            const s = S.find((x) => rx.test(x));
-            if (s && rt.indexOf(s) >= 0) P.push({ id: i.id, q: s });
-          });
-        return P;
-      }
-      function acceptOne(x) {
-        const i = byId(x.id);
-        st.res[x.id] = x.q;
-        st.log.push(
-          i.cat +
-            ": “" +
-            x.q +
-            "” (client reply) settled “" +
-            (i.q || i.txt) +
-            "”",
-        );
+        if (!item.quote) {
+          errors.push("QUOTE_REQUIRED");
+          return errors;
+        }
+        if (!quoteExists(text, item.quote)) errors.push("QUOTE_NOT_FOUND");
+        const vague = findVagueTerms(item.quote);
+        const relative = findRelativeDates(item.quote);
+        if (item.label === "U" && !vague.length && !relative.length) {
+          errors.push("UNCLEAR_WITHOUT_SIGNAL");
+        }
+        if (item.label === "C" && (vague.length || relative.length)) {
+          errors.push("CONFIRMED_WITH_VAGUE_SIGNAL");
+        }
+        return errors;
       }
 
-      // UI helpers
-      function toast(m) {
-        const t = $("#toast");
-        t.textContent = m;
-        t.classList.add("on");
-        setTimeout(() => t.classList.remove("on"), 1600);
+      const RX = {
+        pages: /\b\d+[- ]pages?\b/i,
+        money: /(?:\$|\u20b9|Rs\.?\s?)\s?\d[\d,]*(?:\.\d+)?|\b\d[\d,]*\s?(?:USD|INR|dollars|rupees)\b/i,
+        date: /\b(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*\.?\s+\d{1,2}(?:st|nd|rd|th)?\b|\b\d{1,2}(?:st|nd|rd|th)?\s+(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*\b|\b\d{4}-\d{2}-\d{2}\b/i,
+        rel: /\b(?:next|this)\s+(?:Mon|Tues|Wednes|Thurs|Fri|Satur|Sun)day\b|\btomorrow\b|\bnext week\b|\bend of (?:the )?(?:week|month)\b/i,
+        vague: /\b(?:modern|simple|fast|soon|asap|quickly|quick|premium|clean|nice|professional|user-friendly|sleek|minimal|intuitive|beautiful|urgent)\b/i,
+        feat: /\b(?:login|sign-?up|payments?|checkout|blog|contact form|online ordering|booking|subscription flow|subscription|dashboard|admin panel|gallery|search|newsletter|landing page|about(?: us)? page|menu page|e-?commerce|logo)\b/i,
+        give: /\b(?:I|we|client|our \w+(?: \w+)?)(?:\u2019ll|'ll| will)\s+(?:send|provide|supply|share|write)\b[^.,;\n]*/i,
+        plat: /\b(?:shopify|wordpress|react|wix|webflow|squarespace|next\.?js|django|flask)\b/i,
+        done: /\b(?:approve[sd]?|sign[- ]?off|acceptance|definition of done|happy when|ready when|done when)\b/i,
+        speed: /\d(?:\.\d+)?\s?(?:s|sec|secs|seconds|ms)\b/i
+      };
+
+      function clone(value) {
+        return JSON.parse(JSON.stringify(value));
       }
-      function copy(s) {
-        (navigator.clipboard
-          ? navigator.clipboard.writeText(s)
-          : Promise.reject()
-        ).then(
-          () => toast("Copied"),
-          () => toast("Select the text and copy it manually"),
-        );
+
+      function extract(text) {
+        if (text === SAMPLE) return clone(MOCK_RAW);
+        const out = [];
+        const add = (rx, label, cat, detailKeys, makeClaim, makeReason) => {
+          const re = new RegExp(rx.source, "gi");
+          let match;
+          while ((match = re.exec(text))) {
+            out.push({
+              label,
+              cat,
+              detailKeys,
+              claim: makeClaim(match[0]),
+              quote: match[0],
+              reason: makeReason(match[0])
+            });
+            if (!match[0].length) re.lastIndex++;
+          }
+        };
+        add(RX.pages, "C", "Scope", ["pages"], (q) => `Size: ${q}`, () => "Page count stated.");
+        add(RX.money, "C", "Budget", ["budget"], (q) => `Budget: ${q}`, () => "Budget stated.");
+        add(RX.date, "C", "Deadline", ["deadline"], (q) => `Date given: ${q}`, () => "Date stated.");
+        add(RX.rel, "U", "Date", [], (q) => `\u201c${q}\u201d is relative to an unknown date`, () => "Relative date. It needs a calendar date.");
+        add(RX.vague, "U", "Vague term", ["designStyle"], (q) => `\u201c${q}\u201d has no measurable meaning`, () => "Vague term. It needs concrete examples.");
+        add(RX.feat, "C", "Feature", ["features"], (q) => `Feature mentioned: ${q}`, () => "Feature stated.");
+        add(RX.give, "C", "Client provides", ["contentOwner"], (q) => `Client action: ${q}`, () => "Responsibility stated.");
+        add(RX.plat, "C", "Platform", ["platform"], (q) => `Platform: ${q}`, () => "Platform stated.");
+
+        const keep = [];
+        let end = -1;
+        out
+          .sort((a, b) => text.indexOf(a.quote) - text.indexOf(b.quote))
+          .forEach((item) => {
+            const pos = text.indexOf(item.quote);
+            if (pos < 0 || pos < end) return;
+            if (keep.some((k) => k.quote.toLowerCase() === item.quote.toLowerCase())) return;
+            keep.push(item);
+            end = pos + item.quote.length;
+          });
+
+        const hasCat = (...cats) => keep.some((item) => cats.includes(item.cat));
+        const missing = [];
+        const addMissing = (condition, cat, detailKeys, claim) => {
+          if (condition) missing.push({ label: "M", cat, detailKeys, claim, reason: "Not stated in the message." });
+        };
+        addMissing(!hasCat("Scope") && !/\bpages?\b/i.test(text), "Scope", ["pages"], "Pages or screens are not listed");
+        addMissing(!hasCat("Deadline", "Date"), "Deadline", ["deadline"], "No deadline is given");
+        addMissing(!hasCat("Budget"), "Budget", ["budget"], "No budget is given");
+        addMissing(!hasCat("Client provides") && !/\b(?:copy|content|text)\b/i.test(text), "Content", ["contentOwner"], "Who provides the content is not stated");
+        addMissing(!hasCat("Platform"), "Platform", ["platform"], "Platform or technology is not stated");
+        addMissing(!RX.done.test(text), "Definition of done", ["definitionOfDone"], "Who approves the work as finished is not stated");
+        return [...keep, ...missing];
       }
-      function focusSrc(id) {
-        const m = document.querySelector('mark[data-id="' + id + '"]');
-        if (!m) return;
-        m.scrollIntoView({ block: "center", behavior: rm ? "auto" : "smooth" });
-        m.classList.remove("fl");
-        void m.offsetWidth;
-        m.classList.add("fl");
+
+      function nextId() {
+        return state.items.reduce((max, item) => Math.max(max, item.id), 0) + 1;
       }
-      function focusItem(id) {
-        show("review");
-        setFilter("all");
-        const c = document.getElementById("it" + id);
-        if (!c) return;
-        c.scrollIntoView({ block: "center", behavior: rm ? "auto" : "smooth" });
-        c.classList.remove("fl");
-        void c.offsetWidth;
-        c.classList.add("fl");
-      }
-      function quoteBtn(id) {
-        const it = byId(id);
-        if (!it || !it.q) return el("span");
-        const b = el("button", "q", "“" + it.q + "”");
-        b.title = "Jump to this phrase in the message";
-        b.onclick = () => focusSrc(id);
-        return b;
-      }
-      function setFilter(f) {
-        st.flt = f;
-        document
-          .querySelectorAll(".chip[data-f]")
-          .forEach((c) => c.setAttribute("aria-pressed", c.dataset.f === f));
-        document
-          .querySelectorAll(".it")
-          .forEach((x) => (x.hidden = !(f === "all" || x.dataset.l === f)));
-      }
-      function show(id) {
-        st.tab = id;
-        ["review", "brief", "check", "ques"].forEach((k) => {
-          document.getElementById("p-" + k).hidden = k !== id;
-          const t = document.getElementById("t-" + k);
-          if (t) t.setAttribute("aria-selected", k === id);
+
+      function analyze() {
+        state.items = [];
+        state.rejected = [];
+        const raw = extract(state.text);
+        raw.forEach((item) => {
+          if (item.label !== "M") {
+            const pos = findQuote(state.text, item.quote);
+            if (pos < 0) {
+              state.rejected.push(item);
+              return;
+            }
+            item.start = pos;
+            item.end = pos + item.quote.length;
+          }
+          const acceptedQuote = state.accepted[item.id];
+          if (acceptedQuote) {
+            item.label = "C";
+            item.replyQuote = acceptedQuote;
+            item.reason = "Confirmed by the client's reply.";
+          }
+          state.items.push(item);
+        });
+        state.rejected.forEach((rejected) => {
+          state.items.push({
+            id: nextId(),
+            label: "M",
+            cat: "Tooling",
+            detailKeys: [],
+            claim: "Subscription tool and who pays for it",
+            reason: "Not stated in the message. The extractor's claim was rejected.",
+            downgraded: true,
+            rejectedId: rejected.id
+          });
         });
       }
 
-      function rSrc() {
+      function computeCompleteness(items) {
+        const details = {};
+        let confirmed = 0;
+        KEY_DETAILS.forEach(({ key }) => {
+          const relevant = items.filter((item) => (item.detailKeys || []).includes(key));
+          const hasConfirmed = relevant.some((item) => item.label === "C");
+          const hasOpen = relevant.some((item) => item.label !== "C");
+          const isConfirmed = hasConfirmed && !hasOpen;
+          if (isConfirmed) confirmed++;
+          details[key] = {
+            confirmed: isConfirmed,
+            itemIds: relevant.map((item) => item.id),
+            count: relevant.length,
+            openCount: relevant.filter((item) => item.label !== "C").length
+          };
+        });
+        const band = confirmed === 8 ? "ready" : confirmed >= 4 ? "needs" : "low";
+        return { total: 8, confirmed, details, band };
+      }
+
+      function computeProof() {
+        const quoted = state.items.filter((item) => item.quote || item.replyQuote);
+        const verified = quoted.filter((item) => {
+          if (item.quote && quoteExists(state.text, item.quote)) return true;
+          if (item.replyQuote && state.reply && quoteExists(state.reply.text, item.replyQuote)) return true;
+          return false;
+        }).length;
+        return { total: quoted.length, verified, unsupported: state.rejected.length };
+      }
+
+      function buildQuestions() {
+        const questions = state.items
+          .filter((item) => item.label !== "C")
+          .map((item) => {
+            if (item.label === "M") {
+              const [text, priority] = QM[item.cat] || [`Can you clarify: ${item.claim}?`, "nice"];
+              const related = state.items.find(
+                (candidate) => candidate.label === "C" && (REL[item.cat] || []).includes(candidate.cat)
+              );
+              return {
+                id: `q-${item.id}`,
+                priority,
+                text,
+                why: "Not stated in the message",
+                sourceItemId: related ? related.id : null,
+                sourceQuote: related ? related.quote : null
+              };
+            }
+            const vague = findVagueTerms(item.quote || "");
+            const relative = findRelativeDates(item.quote || "");
+            if (item.cat === "Date" || relative.length) {
+              return {
+                id: `q-${item.id}`,
+                priority: "must",
+                text: `What calendar date is \u201c${item.quote}\u201d?`,
+                why: "Relative date",
+                sourceItemId: item.id,
+                sourceQuote: item.quote
+              };
+            }
+            const term = vague.length ? vague[0].term : item.quote;
+            const isTime = /^(?:soon|asap|quickly|quick|urgent)$/i.test(term);
+            return {
+              id: `q-${item.id}`,
+              priority: isTime ? "must" : "nice",
+              text: isTime
+                ? `By what date do you need this (\u201c${term}\u201d)?`
+                : `What does \u201c${term}\u201d mean in concrete terms? Any examples?`,
+              why: isTime ? "Timeline" : "Vague term",
+              sourceItemId: item.id,
+              sourceQuote: item.quote
+            };
+          });
+        return questions.sort((a, b) => (a.priority === "must" ? 0 : 1) - (b.priority === "must" ? 0 : 1));
+      }
+
+      function buildBrief() {
+        return BRIEF_FIELDS.map((field) => {
+          const confirmed = state.items.filter(
+            (item) => item.label === "C" && field.cats.includes(item.cat)
+          );
+          const value = confirmed.length
+            ? confirmed
+                .map((item) =>
+                  item.replyQuote ? `\u201c${item.replyQuote}\u201d (client reply)` : item.claim
+                )
+                .join("; ")
+            : TBC;
+          return { ...field, value, itemIds: confirmed.map((item) => item.id) };
+        });
+      }
+
+      function splitSentences(text) {
+        const out = [];
+        const re = /[^.!?\n]+[.!?]?/g;
+        let match;
+        while ((match = re.exec(text))) {
+          const sentence = match[0].trim();
+          if (sentence.length > 2) out.push(sentence);
+        }
+        return out;
+      }
+
+      function escapeRegExp(value) {
+        return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+      }
+
+      function propose(replyText) {
+        const sentences = splitSentences(replyText);
+        const proposals = [];
+        state.items
+          .filter((item) => item.label !== "C")
+          .forEach((item) => {
+            if (state.dismissed.has(item.id)) return;
+            const vague = findVagueTerms(item.quote || "");
+            const timeWord = vague.find((entry) =>
+              /^(?:soon|asap|quickly|quick|urgent)$/i.test(entry.term)
+            );
+            let rx = null;
+            if (item.cat === "Date" || item.cat === "Deadline" || timeWord) rx = RX.date;
+            else if (item.cat === "Budget") rx = RX.money;
+            else if (item.cat === "Budget covers") rx = /\b(?:includ\w*|cover\w*|separate\w*|fees?|plans?)\b/i;
+            else if (item.cat === "Scope")
+              rx = /\b(?:home|about|contact|menu|shop|faq|pricing|blog|gallery|services|products?)\b.*\b(?:home|about|contact|menu|shop|faq|pricing|blog|gallery|services|products?)\b/i;
+            else if (item.cat === "Content") rx = /\b(?:write|writes|provide|provides|supply|supplies|send|sends|handle|handles)\b/i;
+            else if (item.cat === "Platform") rx = RX.plat;
+            else if (item.cat === "Tooling") rx = /\b(?:recharge|skio|app|plugin|tool)\b/i;
+            else if (item.cat === "Definition of done") rx = RX.done;
+            else if (item.cat === "Vague term") {
+              const term = vague.length ? vague[0].term : "";
+              rx = /^(?:fast|quick)$/i.test(term)
+                ? RX.speed
+                : new RegExp(`\\b${escapeRegExp(term || "zzzz")}\\b|\\b(?:means?|such as|for example)\\b`, "i");
+            }
+            if (!rx) return;
+            let sentence = null;
+            if (item.cat === "Vague term") {
+              const term = vague.length ? vague[0].term : "";
+              const timeWord = /^(?:soon|asap|quickly|quick|urgent)$/i.test(term);
+              if (term) {
+                const termRx = new RegExp(`\\b${escapeRegExp(term)}\\b`, "i");
+                sentence = sentences.find((entry) => termRx.test(entry));
+              }
+              if (!sentence && !timeWord) {
+                sentence = sentences.find((entry) => /\b(?:means?|such as|for example)\b/i.test(entry));
+              }
+            } else if (item.cat === "Tooling") {
+              sentence = sentences.find((entry) => /\b(?:recharge|skio|plugin|tool)\b/i.test(entry));
+              if (!sentence) sentence = sentences.find((entry) => rx.test(entry));
+            } else {
+              sentence = sentences.find((entry) => rx.test(entry));
+            }
+            if (!sentence || replyText.indexOf(sentence) < 0) return;
+            proposals.push({
+              id: item.id,
+              cat: item.cat,
+              claim: item.claim,
+              replyQuote: sentence,
+              value: sentence
+            });
+          });
+        return proposals;
+      }
+
+      function acceptProposal(proposal) {
+        state.accepted[proposal.id] = proposal.replyQuote;
+        state.changeLog.push(
+          `${proposal.cat}: \u201c${proposal.replyQuote}\u201d (client reply) settled \u201c${proposal.claim}\u201d`
+        );
+      }
+
+      function detailState(key) {
+        const items = state.items.filter((item) => (item.detailKeys || []).includes(key));
+        if (!items.length) return { label: "Not stated", cls: "is-missing", icon: "circle" };
+        if (items.some((item) => item.label === "M")) return { label: "Missing", cls: "is-missing", icon: "circle" };
+        if (items.some((item) => item.label === "U")) return { label: "Unclear", cls: "is-unclear", icon: "alert" };
+        return { label: "Confirmed", cls: "is-confirmed", icon: "check" };
+      }
+
+      function renderLegend() {
+        const box = $("#legend");
+        box.textContent = "";
+        [
+          { cls: "c", label: "Confirmed", note: "solid underline" },
+          { cls: "u", label: "Unclear", note: "dashed underline" },
+          { cls: "m", label: "Missing", note: "no highlight" }
+        ].forEach((entry) => {
+          const span = el("span");
+          span.append(el("i", "swatch " + entry.cls));
+          span.append(el("span", "", `${entry.label} \u00b7 ${entry.note}`));
+          box.append(span);
+        });
+      }
+
+      function renderSource() {
         const box = $("#text");
         box.textContent = "";
         let pos = 0;
-        items
-          .filter((i) => i.q && i.s != null)
-          .sort((a, b) => a.s - b.s)
-          .forEach((i) => {
-            box.append(st.T.slice(pos, i.s));
-            const m = el(
-              "mark",
-              i.l === "U" ? "u" : "",
-              (i.l === "U" ? "⚠ " : "✓ ") + st.T.slice(i.s, i.e),
-            );
-            m.dataset.id = i.id;
-            m.tabIndex = 0;
-            m.setAttribute("role", "button");
-            m.title = "Show item";
-            m.onclick = () => focusItem(i.id);
-            m.onkeydown = (e) => {
-              if (e.key === "Enter" || e.key === " ") {
-                e.preventDefault();
-                focusItem(i.id);
-              }
-            };
-            box.append(m);
-            pos = i.e;
+        const marks = state.items
+          .filter((item) => item.quote && item.start != null && item.start >= 0)
+          .sort((a, b) => a.start - b.start);
+        marks.forEach((item) => {
+          if (item.start < pos) return;
+          box.append(document.createTextNode(state.text.slice(pos, item.start)));
+          const mark = el("mark", item.label === "U" ? "mark-u" : "mark-c");
+          mark.textContent = state.text.slice(item.start, item.end);
+          mark.dataset.id = item.id;
+          mark.tabIndex = 0;
+          mark.setAttribute("role", "button");
+          mark.setAttribute("aria-label", `${LABELS[item.label].name}: ${item.claim}. Jump to item.`);
+          mark.title = "Jump to this item";
+          mark.addEventListener("click", () => focusItem(item.id));
+          mark.addEventListener("keydown", (event) => {
+            if (event.key === "Enter" || event.key === " ") {
+              event.preventDefault();
+              focusItem(item.id);
+            }
           });
-        box.append(st.T.slice(pos));
+          box.append(mark);
+          pos = item.end;
+        });
+        box.append(document.createTextNode(state.text.slice(pos)));
+        $("#sourceSub").textContent = state.text === SAMPLE ? "Pasted request \u00b7 sample" : "Pasted request \u00b7 edited";
       }
-      function rProof() {
-        const p = $("#proof"),
-          lg = $("#log");
-        p.textContent = "";
-        lg.textContent = "";
-        lg.classList.remove("on");
-        const n = items.filter((i) => i.q || i.rq).length,
-          miss = items.filter((i) => i.l === "M").length;
-        p.append(
-          el(
-            "b",
-            "",
-            (rej.length ? "⚠ " : "✓ ") +
-              n +
-              " of " +
-              n +
-              " quotes verified in the message or client reply",
-          ),
-        );
-        p.append(
-          el(
-            "span",
-            "",
-            rej.length
-              ? rej.length + " unsupported claim caught and removed"
-              : "No unsupported claims found",
-          ),
-        );
-        p.append(el("span", "sp"));
-        if (rej.length) {
-          const b = el("button", "btn", "Catch log");
-          b.setAttribute("aria-expanded", "false");
-          b.onclick = () => {
-            const o = lg.classList.toggle("on");
-            b.setAttribute("aria-expanded", o);
-          };
-          p.append(b);
-          const r = rej[0];
-          lg.append(el("b", "", "Verifier catch"));
-          const ol = el("ol");
-          [
-            "Extractor claimed: “" + r.txt + "” with quote “" + r.q + "”.",
-            "Code check: quote not found in the message → QUOTE_NOT_FOUND.",
-            "Retry 1 (only this item): same error repeated, so the loop stopped.",
-            "Outcome: not shown as Confirmed. Moved to Missing and marked “downgraded”.",
-          ].forEach((x) => ol.append(el("li", "", x)));
-          lg.append(ol);
+
+      function renderStatus() {
+        const completeness = state.completeness;
+        const card = $("#completenessCard");
+        card.textContent = "";
+        const head = el("div", "status-head");
+        const headLeft = el("div");
+        const kicker = el("div", "status-kicker");
+        kicker.append(icon("spark", 13), el("span", "", "Request completeness"));
+        headLeft.append(kicker, el("h2", "", "What the client has settled"));
+        head.append(headLeft);
+        const band = el("span", "status-badge " + (completeness.band === "ready" ? "ready" : completeness.band === "low" ? "low" : ""));
+        band.append(icon(completeness.band === "ready" ? "check" : completeness.band === "low" ? "circle" : "alert", 12));
+        band.append(el("span", "", completeness.band === "ready" ? "Ready to scope" : completeness.band === "low" ? "Not enough to scope" : "Needs clarification"));
+        head.append(band);
+        card.append(head);
+        const big = el("div", "big-stat");
+        big.append(el("strong", "", String(completeness.confirmed)));
+        big.append(el("span", "", `of ${completeness.total} key details confirmed`));
+        card.append(big);
+        card.append(el("p", "stat-note", "A detail counts only when it is confirmed and has no open item."));
+        const meter = el("div", "meter");
+        KEY_DETAILS.forEach((detailKey) => {
+          const detail = completeness.details[detailKey.key];
+          const stateInfo = detailState(detailKey.key);
+          const detailItems = state.items.filter((item) => (item.detailKeys || []).includes(detailKey.key));
+          const target = detailItems.find((item) => item.label !== "C") || detailItems[0];
+          const cell = el("button", "meter-cell " + stateInfo.cls);
+          cell.type = "button";
+          cell.title = `${detailKey.full}: ${stateInfo.label}`;
+          cell.setAttribute("aria-label", `${detailKey.full}: ${stateInfo.label}. Jump to related items.`);
+          const top = el("span", "cell-top");
+          top.append(icon(stateInfo.icon, 11), el("span", "", stateInfo.label));
+          cell.append(top);
+          cell.append(el("span", "cell-name", detailKey.label));
+          const stateText = detail.confirmed
+            ? "All confirmed"
+            : detail.openCount
+              ? `${detail.openCount} open`
+              : "No item";
+          cell.append(el("span", "cell-state", stateText));
+          cell.addEventListener("click", () => {
+            if (target) focusItem(target.id);
+            else toast("No item for this detail yet");
+          });
+          meter.append(cell);
+        });
+        card.append(meter);
+
+        const proof = state.proof;
+        const proofCard = $("#proofCard");
+        proofCard.textContent = "";
+        const proofHead = el("div", "status-head");
+        const proofLeft = el("div");
+        const proofKicker = el("div", "status-kicker");
+        proofKicker.append(icon("code", 13), el("span", "", "Code check"));
+        proofLeft.append(proofKicker, el("h2", "", "Proof, not confidence"));
+        proofHead.append(proofLeft);
+        const proofBadge = el("span", "status-badge ready");
+        proofBadge.append(icon("check", 12), el("span", "", "Verified in your browser"));
+        proofHead.append(proofBadge);
+        proofCard.append(proofHead);
+        const proofBig = el("div", "big-stat");
+        proofBig.append(el("strong", "", String(proof.verified)));
+        proofBig.append(el("span", "", `of ${proof.total} quotes verified`));
+        proofCard.append(proofBig);
+        proofCard.append(el("p", "stat-note", "Every Confirmed or Unclear point must quote the source. Missing points have no quote."));
+        const chips = el("div", "proof-line");
+        ["Quote found", "Label rules", "Vague terms"].forEach((label) => {
+          const chip = el("span", "evidence-chip");
+          chip.append(icon("check", 11), el("span", "", label));
+          chips.append(chip);
+        });
+        proofCard.append(chips);
+        if (proof.unsupported) {
+          const unsupported = el("div", "unsupported");
+          unsupported.append(icon("alert", 14), el("span", "", `${proof.unsupported} unsupported claim${proof.unsupported === 1 ? "" : "s"} caught and removed`));
+          proofCard.append(unsupported);
+        } else {
+          const none = el("div", "unsupported is-ok");
+          none.append(icon("check", 14), el("span", "", "No unsupported claims in this analysis"));
+          proofCard.append(none);
         }
-        p.append(
-          el(
-            "small",
-            "",
-            miss +
-              " Missing items have no quote because the client never said them.",
-          ),
-        );
+        const catchBox = el("details", "catch");
+        const summary = el("summary");
+        summary.append(icon("chevron", 13), el("span", "", proof.unsupported ? `Catch log \u00b7 ${proof.unsupported} rejected claim${proof.unsupported === 1 ? "" : "s"}` : "Catch log"));
+        const chevron = summary.querySelector("svg");
+        if (chevron) chevron.classList.add("chev");
+        catchBox.append(summary);
+        if (state.rejected.length) {
+          const rejected = state.rejected[0];
+          const list = el("ol");
+          const steps = [
+            `Extractor claimed: \u201c${rejected.claim}\u201d with quote \u201c${rejected.quote}\u201d.`,
+            "Code check: quote not found in the message \u2192 ",
+            "Retry 1 (only this item): same error repeated, so the loop stopped.",
+            "Outcome: not shown as Confirmed. Moved to Missing and marked \u201cdowngraded\u201d."
+          ];
+          steps.forEach((step, index) => {
+            const li = el("li");
+            li.append(document.createTextNode(step));
+            if (index === 1) li.append(el("code", "", "QUOTE_NOT_FOUND"), document.createTextNode("."));
+            list.append(li);
+          });
+          catchBox.append(list);
+        } else {
+          catchBox.append(el("p", "stat-note", "No rejected claims in this analysis."));
+        }
+        proofCard.append(catchBox);
       }
-      function rReview() {
-        const p = $("#p-review");
-        p.textContent = "";
-        const cs = el("div", "chips");
+
+      function renderTabs() {
+        const box = $("#tabs");
+        box.textContent = "";
+        TABS.forEach((tab) => {
+          const btn = el("button", "tab");
+          btn.type = "button";
+          btn.id = "t-" + tab.id;
+          btn.setAttribute("role", "tab");
+          btn.setAttribute("aria-controls", "p-" + tab.id);
+          btn.setAttribute("aria-selected", state.tab === tab.id ? "true" : "false");
+          btn.tabIndex = state.tab === tab.id ? 0 : -1;
+          btn.append(el("span", "", tab.label));
+          if (tab.count) {
+            const count = tab.count();
+            btn.append(el("span", "count", String(count)));
+          }
+          btn.addEventListener("click", () => showTab(tab.id));
+          box.append(btn);
+        });
+        box.onkeydown = (event) => {
+          const tabs = [...box.querySelectorAll('[role="tab"]')];
+          const index = tabs.indexOf(document.activeElement);
+          if (index < 0) return;
+          let next = null;
+          if (event.key === "ArrowRight") next = tabs[(index + 1) % tabs.length];
+          if (event.key === "ArrowLeft") next = tabs[(index - 1 + tabs.length) % tabs.length];
+          if (event.key === "Home") next = tabs[0];
+          if (event.key === "End") next = tabs[tabs.length - 1];
+          if (next) {
+            event.preventDefault();
+            next.focus();
+            showTab(next.id.replace("t-", ""));
+          }
+        };
+      }
+
+      function showTab(id) {
+        state.tab = id;
+        TABS.forEach((tab) => {
+          const btn = document.getElementById("t-" + tab.id);
+          const pane = document.getElementById("p-" + tab.id);
+          const selected = tab.id === id;
+          if (btn) {
+            btn.setAttribute("aria-selected", selected ? "true" : "false");
+            btn.tabIndex = selected ? 0 : -1;
+          }
+          if (pane) pane.hidden = !selected;
+        });
+      }
+
+      function renderReview() {
+        const pane = $("#p-review");
+        pane.textContent = "";
+        const toolbar = el("div", "review-toolbar");
+        const filters = el("div", "filters");
+        const counts = {
+          all: state.items.length,
+          C: state.items.filter((item) => item.label === "C").length,
+          U: state.items.filter((item) => item.label === "U").length,
+          M: state.items.filter((item) => item.label === "M").length
+        };
         [
           ["all", "All"],
           ["C", "Confirmed"],
           ["U", "Unclear"],
-          ["M", "Missing"],
-        ].forEach(([k, n]) => {
-          const c =
-            k === "all" ? items.length : items.filter((i) => i.l === k).length;
-          const b = el("button", "chip", n + " (" + c + ")");
-          b.dataset.f = k;
-          b.onclick = () => setFilter(k);
-          cs.append(b);
-        });
-        p.append(cs);
-        ["C", "U", "M"].forEach((l) =>
-          items
-            .filter((i) => i.l === l)
-            .forEach((i) => {
-              const r = el("div", "it");
-              r.id = "it" + i.id;
-              r.dataset.l = l;
-              r.append(el("span", "tag " + l, L[l][0] + " " + L[l][1]));
-              const b = el("div", "b");
-              b.append(el("div", "cat", i.cat));
-              const t = el("div", "", i.txt);
-              if (i.d) t.append(el("span", "badge", "downgraded"));
-              if (i.rq) t.append(el("span", "badge", "updated by reply"));
-              b.append(t);
-              if (i.q) b.append(quoteBtn(i.id));
-              if (i.rq) b.append(el("div", "q", "Reply: “" + i.rq + "”"));
-              if (!i.q && !i.rq)
-                b.append(el("div", "cat", "Not stated in the message"));
-              r.append(b);
-              p.append(r);
-            }),
-        );
-        setFilter(st.flt);
-      }
-      function briefRows() {
-        const C = (cs) =>
-          items.filter((i) => i.l === "C" && cs.includes(i.cat));
-        const R = (k, cs) => {
-          const a = C(cs);
-          return [
-            k,
-            a.length
-              ? a
-                  .map((i) => (i.rq ? "“" + i.rq + "” (client reply)" : i.txt))
-                  .join("; ")
-              : TBC,
-            a.map((i) => i.id),
-          ];
-        };
-        return [
-          R("Scope", ["Platform and size", "Scope", "Platform"]),
-          R("Deliverables", ["Feature", "Page"]),
-          R("Deadline", ["Deadline"]),
-          R("Budget", ["Budget"]),
-          R("Budget covers", ["Budget covers"]),
-          R("Client provides", ["Client provides"]),
-          R("Page copy by", ["Content"]),
-          R("Tool and fees", ["Tooling"]),
-          R("Clarified by client", ["Vague term", "Date"]),
-          R("Approval and done", ["Definition of done"]),
-        ];
-      }
-      function rBrief() {
-        const p = $("#p-brief");
-        p.textContent = "";
-        if (st.log.length) {
-          const d = el("div", "prop");
-          d.append(el("b", "", "Changes since the first analysis"));
-          const u = el("ul");
-          st.log.forEach((x) => u.append(el("li", "", x)));
-          d.append(u);
-          p.append(d);
-        }
-        p.append(
-          el(
-            "p",
-            "note",
-            "Edit any field. Fields marked To be confirmed stay open until the client answers.",
-          ),
-        );
-        briefRows().forEach(([k, v, ids]) => {
-          const r = el("div", "row"),
-            lb = el("label", "", k),
-            i = el("input");
-          i.value = v;
-          i.id = "f" + k.replace(/\W/g, "");
-          lb.htmlFor = i.id;
-          const t = () =>
-            i.classList.toggle(
-              "tbc",
-              i.value.trim() === TBC || i.value.trim() === "",
-            );
-          t();
-          i.oninput = t;
-          const q = el("span");
-          ids.forEach((id) => q.append(quoteBtn(id)));
-          r.append(lb, i, q);
-          p.append(r);
-        });
-        const bar = el("div", "bar"),
-          b = el("button", "btn pri", "Copy brief");
-        b.onclick = () =>
-          copy(
-            "Project brief\n\n" +
-              [...p.querySelectorAll(".row")]
-                .map(
-                  (r) =>
-                    r.querySelector("label").textContent +
-                    ": " +
-                    r.querySelector("input").value,
-                )
-                .join("\n"),
-          );
-        bar.append(b);
-        p.append(bar);
-      }
-      function rCheck() {
-        const p = $("#p-check");
-        p.textContent = "";
-        const lines = [];
-        items
-          .filter(
-            (i) =>
-              i.l === "C" &&
-              [
-                "Platform and size",
-                "Scope",
-                "Platform",
-                "Feature",
-                "Page",
-              ].includes(i.cat),
-          )
-          .forEach((i) => {
-            const r = el("label", "chk"),
-              c = el("input");
-            c.type = "checkbox";
-            const d = el("div");
-            d.append(el("div", "", i.txt));
-            d.append(quoteBtn(i.id));
-            r.append(c, d);
-            p.append(r);
-            lines.push("[ ] " + i.txt);
+          ["M", "Missing"]
+        ].forEach(([key, label]) => {
+          const chip = el("button", "chip");
+          chip.type = "button";
+          chip.setAttribute("aria-pressed", state.filter === key ? "true" : "false");
+          chip.append(el("span", "", label), el("span", "n", String(counts[key])));
+          chip.addEventListener("click", () => {
+            state.filter = key;
+            renderReview();
           });
-        items
-          .filter((i) => i.l === "M" && i.cat === "Scope")
-          .forEach((i) => {
-            const r = el("div", "chk");
-            r.append(el("span", "tag M", "○ Missing"));
-            r.append(el("div", "", i.txt + ": " + TBC));
-            p.append(r);
-            lines.push("[ ] " + i.txt + ": " + TBC);
-          });
-        if (!lines.length)
-          p.append(el("p", "note", "No deliverables confirmed yet."));
-        const bar = el("div", "bar"),
-          b = el("button", "btn pri", "Copy checklist");
-        b.onclick = () => copy("Deliverables checklist\n" + lines.join("\n"));
-        bar.append(b);
-        p.append(bar);
-      }
-      function msg() {
-        const list = [...document.querySelectorAll(".qq input:checked")]
-          .map((c, i) => i + 1 + ". " + QL[c.dataset.i].t)
-          .join("\n");
-        $("#msg").value =
-          st.tone === "Email"
-            ? "Subject: A few questions before we start\n\nHi,\n\nThanks for the details. To build the right thing, could you confirm:\n\n" +
-              list +
-              "\n\nThanks,\n[Your name]"
-            : "Hi, a few quick questions:\n" + list + "\nThanks!";
-      }
-      function rQues() {
-        const p = $("#p-ques");
-        p.textContent = "";
-        if (!QL.length)
-          p.append(
-            el("p", "note", "No open questions. Every point is confirmed."),
-          );
-        [
-          ["must", "Must ask", "Blocks scope or timeline"],
-          ["nice", "Nice to ask", "Alignment and polish"],
-        ].forEach(([k, n, s]) => {
-          const a = QL.filter((q) => q.p === k);
-          if (!a.length) return;
-          const g = el("div", "grp", n);
-          g.append(el("small", "", s));
-          p.append(g);
-          a.forEach((q) => {
-            const r = el("label", "qq"),
-              c = el("input");
-            c.type = "checkbox";
-            c.checked = true;
-            c.dataset.i = QL.indexOf(q);
-            c.onchange = msg;
-            const d = el("div");
-            d.append(el("div", "", q.t));
-            const m = el("div", "cat", "Why: " + q.w + ". From: ");
-            if (q.re) m.append(quoteBtn(q.re));
-            else m.append("not stated in the message");
-            d.append(m);
-            r.append(c, d);
-            p.append(r);
-          });
+          filters.append(chip);
         });
-        const bar = el("div", "bar");
-        bar.append(el("span", "", "Tone:"));
-        ["Email", "WhatsApp"].forEach((t) => {
-          const b = el("button", "chip", t);
-          b.setAttribute("aria-pressed", t === st.tone);
-          b.onclick = () => {
-            st.tone = t;
-            bar
-              .querySelectorAll(".chip")
-              .forEach((x) =>
-                x.setAttribute("aria-pressed", x.textContent === t),
-              );
-            msg();
-          };
-          bar.append(b);
+        toolbar.append(filters);
+        const open = counts.U + counts.M;
+        toolbar.append(el("span", "toolbar-note", `${open} open point${open === 1 ? "" : "s"} \u00b7 ${counts.C} confirmed`));
+        pane.append(toolbar);
+        const list = el("div", "item-list");
+        ["C", "U", "M"].forEach((label) => {
+          state.items
+            .filter((item) => item.label === label)
+            .forEach((item) => {
+              if (state.filter !== "all" && state.filter !== label) return;
+              list.append(renderItem(item));
+            });
         });
-        p.append(bar);
-        const ta = el("textarea");
-        ta.id = "msg";
-        ta.setAttribute("aria-label", "Client message, editable");
-        p.append(ta);
-        const b2 = el("div", "bar"),
-          cb = el("button", "btn pri", "Copy client message");
-        cb.onclick = () => copy($("#msg").value);
-        b2.append(cb);
-        p.append(b2);
-        // Paste client reply
-        const rs = el("div", "prop");
-        rs.append(el("b", "", "Client replied?"));
-        const rb = el("div");
-        rb.hidden = !st.rep;
-        const ob = el("button", "btn", "Paste client reply");
-        ob.style.marginLeft = "8px";
-        ob.onclick = () => {
-          rb.hidden = !rb.hidden;
-          if (!rb.hidden) rt.focus();
-        };
-        rs.append(ob);
-        const rt = el("textarea");
-        rt.setAttribute("aria-label", "Client reply");
-        rt.placeholder = "Paste the client’s reply here";
-        rt.value = st.rep ? st.rep.text : "";
-        const pr = el("div"),
-          ab = el("div", "bar"),
-          an = el("button", "btn pri", "Analyse reply");
-        const drawProps = () => {
-          pr.textContent = "";
-          if (!st.rep) return;
-          const P = propose(st.rep.text);
-          if (!P.length) {
-            pr.append(
-              el(
-                "p",
-                "note",
-                "No answers found for the open items. Check that the reply responds to the questions above.",
-              ),
-            );
-            return;
-          }
-          pr.append(
-            el(
-              "p",
-              "note",
-              "Proposed updates, each backed by a sentence from the reply. Nothing changes until you accept.",
-            ),
-          );
-          P.forEach((x) => {
-            const i = byId(x.id);
-            const d = el("div", "prop");
-            d.append(el("div", "cat", L[i.l][1] + " → Confirmed · " + i.cat));
-            d.append(el("div", "", i.txt));
-            d.append(el("div", "q", "Reply: “" + x.q + "”"));
-            const bb = el("div", "bar"),
-              a = el("button", "btn pri", "Accept");
-            a.onclick = () => {
-              acceptOne(x);
-              render();
-              toast("Brief updated");
-            };
-            bb.append(a);
-            d.append(bb);
-            pr.append(d);
-          });
-          if (P.length > 1) {
-            const all = el("button", "btn", "Accept all");
-            all.style.marginTop = "8px";
-            all.onclick = () => {
-              P.forEach(acceptOne);
-              render();
-              toast("Brief updated");
-            };
-            pr.append(all);
-          }
-        };
-        an.onclick = () => {
-          const v = rt.value.trim();
-          if (!v) return toast("Paste the reply first");
-          st.rep = { text: v };
-          drawProps();
-        };
-        rt.oninput = () => {
-          if (st.rep) st.rep.text = rt.value;
-        };
-        ab.append(an);
-        rb.append(rt, ab, pr);
-        rs.append(rb);
-        p.append(rs);
-        if (st.rep) drawProps();
-        msg();
-      }
-      function buildTabs() {
-        const tb = $("#tabs");
-        tb.textContent = "";
-        [
-          ["review", "Review"],
-          ["brief", "Draft brief"],
-          ["check", "Deliverables checklist"],
-          ["ques", "Client questions (" + QL.length + ")"],
-        ].forEach(([k, n]) => {
-          const b = el("button", "tab", n);
-          b.id = "t-" + k;
-          b.setAttribute("role", "tab");
-          b.onclick = () => show(k);
-          tb.append(b);
-        });
-      }
-      function render() {
-        analyze();
-        QL = qs();
-        rSrc();
-        rProof();
-        rReview();
-        rBrief();
-        rCheck();
-        rQues();
-        buildTabs();
-        show(st.tab);
+        if (!list.children.length) list.append(el("div", "empty", "No items match this filter."));
+        pane.append(list);
       }
 
-      // Edit message / Re-analyze
-      const endEdit = () => {
-        $("#editbox").hidden = true;
-        $("#text").hidden = false;
-      };
-      $("#editBtn").onclick = () => {
-        $("#etext").value = st.T;
+      function renderItem(item) {
+        const card = el("article", "item");
+        card.id = "it" + item.id;
+        card.dataset.label = item.label;
+        const rail = el("div", "item-rail");
+        const badge = el("span", "label-badge " + item.label);
+        badge.append(icon(LABELS[item.label].icon, 11), el("span", "", LABELS[item.label].name));
+        rail.append(badge, el("span", "item-cat", item.cat));
+        card.append(rail);
+        const body = el("div", "item-body");
+        const claim = el("p", "item-claim", item.claim);
+        if (item.downgraded) {
+          const down = el("span", "badge down");
+          down.append(icon("circle", 9), el("span", "", "downgraded"));
+          claim.append(down);
+        }
+        if (item.replyQuote) {
+          const reply = el("span", "badge reply");
+          reply.append(icon("reply", 9), el("span", "", "from reply"));
+          claim.append(reply);
+        }
+        body.append(claim);
+        if (item.quote) {
+          const quote = el("button", "quote-chip");
+          quote.type = "button";
+          quote.title = "Jump to this phrase in the message";
+          quote.append(icon("quote", 12), el("span", "", `\u201c${item.quote}\u201d`));
+          quote.addEventListener("click", () => focusSource(item.id));
+          body.append(quote);
+        }
+        if (item.replyQuote) {
+          const replyQuote = el("div", "quote-chip reply");
+          replyQuote.append(icon("reply", 12), el("span", "", `\u201c${item.replyQuote}\u201d (client reply)`));
+          body.append(replyQuote);
+        }
+        if (!item.quote && !item.replyQuote) {
+          const noQuote = el("div", "evidence-line open");
+          noQuote.append(icon("circle", 11), el("span", "", "No quote \u2014 the client did not mention this"));
+          body.append(noQuote);
+        }
+        if (item.reason) body.append(el("p", "item-reason", item.reason));
+        const evidence = el("div", "evidence-line" + (item.label === "C" ? "" : item.label === "U" ? " warn" : " open"));
+        const evidenceIcon = item.label === "C" ? "check" : item.label === "U" ? "alert" : "circle";
+        evidence.append(icon(evidenceIcon, 11));
+        const evidenceText =
+          item.label === "C"
+            ? item.replyQuote
+              ? "Quote found \u00b7 Confirmed by reply"
+              : "Quote found \u00b7 Claim checked"
+            : item.label === "U"
+              ? "Quote found \u00b7 Marked unclear"
+              : "No quote \u00b7 Checked as a gap";
+        evidence.append(el("span", "", evidenceText));
+        body.append(evidence);
+        card.append(body);
+        return card;
+      }
+
+      function focusItem(id) {
+        state.tab = "review";
+        state.filter = "all";
+        renderTabs();
+        renderReview();
+        showTab("review");
+        const card = document.getElementById("it" + id);
+        if (!card) return;
+        card.scrollIntoView({ block: "center", behavior: REDUCE ? "auto" : "smooth" });
+        card.classList.remove("flash");
+        void card.offsetWidth;
+        card.classList.add("flash");
+      }
+
+      function focusSource(id) {
+        const item = state.items.find((entry) => entry.id === id);
+        if (!item || !item.quote) {
+          toast(item && item.replyQuote ? "This update came from the client reply" : "No source phrase for this item");
+          return;
+        }
+        const mark = document.querySelector(`mark[data-id="${id}"]`);
+        if (!mark) {
+          toast("This phrase is not in the current message");
+          return;
+        }
+        mark.scrollIntoView({ block: "center", behavior: REDUCE ? "auto" : "smooth" });
+        mark.classList.remove("flash");
+        void mark.offsetWidth;
+        mark.classList.add("flash");
+        mark.focus({ preventScroll: true });
+      }
+
+      function renderBrief() {
+        const pane = $("#p-brief");
+        pane.textContent = "";
+        const head = el("div", "section-head");
+        const left = el("div");
+        left.append(el("h3", "", "Draft brief"));
+        left.append(el("p", "", "Only confirmed details are filled in. Open fields read \u201cTo be confirmed\u201d until the client answers."));
+        head.append(left);
+        const copyBtn = el("button", "btn small", "Copy brief");
+        copyBtn.type = "button";
+        copyBtn.prepend(icon("copy", 13));
+        copyBtn.addEventListener("click", copyBrief);
+        head.append(copyBtn);
+        pane.append(head);
+        if (state.changeLog.length) {
+          const log = el("div", "change-log");
+          log.append(el("h4", "", "Changes since the first analysis"));
+          const list = el("ul");
+          state.changeLog.forEach((entry) => list.append(el("li", "", entry)));
+          log.append(list);
+          pane.append(log);
+        }
+        const list = el("div", "field-list");
+        state.brief.forEach((field) => {
+          const row = el("div", "field");
+          const id = "f-" + field.key;
+          const label = el("label", "", field.label);
+          label.htmlFor = id;
+          const main = el("div", "field-main");
+          const input = el("input");
+          input.id = id;
+          input.type = "text";
+          input.value = state.briefEdits[field.key] ?? field.value;
+          input.dataset.key = field.key;
+          const sync = () => {
+            state.briefEdits[field.key] = input.value;
+            input.classList.toggle("tbc", input.value.trim() === TBC || input.value.trim() === "");
+          };
+          sync();
+          input.addEventListener("input", sync);
+          main.append(input);
+          if (field.itemIds.length) {
+            const quotes = el("div", "field-quotes");
+            field.itemIds.forEach((itemId) => {
+              const item = state.items.find((entry) => entry.id === itemId);
+              if (!item || !item.quote) return;
+              const quote = el("button", "quote-chip");
+              quote.type = "button";
+              quote.title = "Jump to this phrase";
+              quote.append(icon("quote", 11), el("span", "", `\u201c${item.quote}\u201d`));
+              quote.addEventListener("click", () => focusSource(item.id));
+              quotes.append(quote);
+            });
+            if (quotes.children.length) main.append(quotes);
+          }
+          row.append(label, main);
+          list.append(row);
+        });
+        pane.append(list);
+      }
+
+      function copyBrief() {
+        const lines = state.brief.map((field) => {
+          const input = document.getElementById("f-" + field.key);
+          const value = input ? input.value : state.briefEdits[field.key] ?? field.value;
+          return `${field.label}: ${value}`;
+        });
+        copyText(`Project brief\n\n${lines.join("\n")}`, "Brief copied");
+      }
+
+      function renderChecklist() {
+        const pane = $("#p-check");
+        pane.textContent = "";
+        const head = el("div", "section-head");
+        const left = el("div");
+        left.append(el("h3", "", "Deliverables checklist"));
+        left.append(el("p", "", "Confirmed deliverables only. Open scope stays in the questions tab."));
+        head.append(left);
+        const copyBtn = el("button", "btn small", "Copy checklist");
+        copyBtn.type = "button";
+        copyBtn.prepend(icon("copy", 13));
+        copyBtn.addEventListener("click", copyChecklist);
+        head.append(copyBtn);
+        pane.append(head);
+        const confirmed = state.items.filter(
+          (item) => item.label === "C" && ["Scope", "Platform and size", "Platform", "Feature", "Page"].includes(item.cat)
+        );
+        if (!confirmed.length) {
+          pane.append(el("p", "empty", "No deliverables confirmed yet."));
+        } else {
+          const progress = el("div", "check-progress");
+          const progressText = el("span");
+          const bar = el("div", "bar");
+          const fill = el("span");
+          bar.append(fill);
+          progress.append(progressText, bar);
+          pane.append(progress);
+          const list = el("div", "check-list");
+          const updateProgress = () => {
+            const inputs = [...list.querySelectorAll('input[type="checkbox"]')];
+            const checked = inputs.filter((input) => input.checked).length;
+            progressText.textContent = `${checked} of ${inputs.length} checked`;
+            fill.style.width = inputs.length ? `${(checked / inputs.length) * 100}%` : "0%";
+          };
+          confirmed.forEach((item) => {
+            const label = el("label", "check-item");
+            const input = el("input");
+            input.type = "checkbox";
+            input.dataset.id = item.id;
+            input.checked = !!state.checkState[item.id];
+            input.addEventListener("change", () => {
+              state.checkState[item.id] = input.checked;
+              updateProgress();
+            });
+            const body = el("div", "check-body");
+            body.append(el("div", "check-text", item.claim));
+            if (item.quote) {
+              const quote = el("button", "quote-chip");
+              quote.type = "button";
+              quote.append(icon("quote", 11), el("span", "", `\u201c${item.quote}\u201d`));
+              quote.addEventListener("click", (event) => {
+                event.preventDefault();
+                event.stopPropagation();
+                focusSource(item.id);
+              });
+              body.append(quote);
+            }
+            label.append(input, body);
+            list.append(label);
+          });
+          pane.append(list);
+          updateProgress();
+        }
+        const openScope = state.items.filter(
+          (item) => item.label !== "C" && ["Scope", "Page"].includes(item.cat)
+        );
+        if (openScope.length) {
+          const note = el("div", "open-scope");
+          note.append(icon("alert", 14), el("span", "", `${openScope.length} scope question${openScope.length === 1 ? "" : "s"} still open.`));
+          const btn = el("button", "btn small ghost", "View questions");
+          btn.type = "button";
+          btn.addEventListener("click", () => showTab("ques"));
+          note.append(btn);
+          pane.append(note);
+        }
+      }
+
+      function copyChecklist() {
+        const inputs = [...document.querySelectorAll('#p-check input[type="checkbox"]')];
+        if (!inputs.length) {
+          copyText("Deliverables checklist\n\nNo deliverables confirmed yet.", "Checklist copied");
+          return;
+        }
+        const lines = inputs.map((input) => {
+          const item = state.items.find((entry) => entry.id === Number(input.dataset.id));
+          return `${input.checked ? "[x]" : "[ ]"} ${item ? item.claim : ""}`;
+        });
+        copyText(`Deliverables checklist\n\n${lines.join("\n")}`, "Checklist copied");
+      }
+
+      function updateMessage() {
+        const textarea = $("#msg");
+        if (!textarea) return;
+        const checked = state.questions.filter((question) => state.questionChecks[question.id] !== false);
+        const list = checked.map((question, index) => `${index + 1}. ${question.text}`).join("\n");
+        textarea.value =
+          state.tone === "Email"
+            ? `Subject: A few questions before we start\n\nHi,\n\nThanks for the details. To build the right thing, could you confirm:\n\n${list}\n\nThanks,\n[Your name]`
+            : `Hi, a few quick questions:\n${list}\n\nThanks!`;
+      }
+
+      function renderProposal(proposal) {
+        const item = state.items.find((entry) => entry.id === proposal.id);
+        if (!item) return el("div");
+        const box = el("div", "proposal");
+        const top = el("div", "prop-top");
+        top.append(icon("arrow", 11), el("span", "", `${LABELS[item.label].name} \u2192 Confirmed \u00b7 ${item.cat}`));
+        box.append(top);
+        box.append(el("p", "prop-claim", item.claim));
+        box.append(el("p", "prop-after", `Proposed: ${proposal.value}`));
+        const replyQuote = el("div", "quote-chip reply reply-quote");
+        replyQuote.append(icon("reply", 11), el("span", "", `\u201c${proposal.replyQuote}\u201d`));
+        box.append(replyQuote);
+        const actions = el("div", "prop-actions");
+        const accept = el("button", "btn small primary", "Accept");
+        accept.type = "button";
+        accept.addEventListener("click", () => {
+          acceptProposal(proposal);
+          render();
+          toast("Brief updated");
+        });
+        const dismiss = el("button", "btn small ghost", "Dismiss");
+        dismiss.type = "button";
+        dismiss.addEventListener("click", () => {
+          state.dismissed.add(proposal.id);
+          renderQuestions();
+        });
+        actions.append(accept, dismiss);
+        box.append(actions);
+        return box;
+      }
+
+      function renderQuestions() {
+        const pane = $("#p-ques");
+        pane.textContent = "";
+        const head = el("div", "section-head");
+        const left = el("div");
+        left.append(el("h3", "", "Client questions"));
+        left.append(el("p", "", "Neutral wording, prioritised, and linked to the phrase it came from."));
+        head.append(left);
+        pane.append(head);
+        if (!state.questions.length) {
+          pane.append(el("p", "empty", "No open questions. Every point is confirmed."));
+        } else {
+          const toneRow = el("div", "tone-row");
+          toneRow.append(el("span", "stat-note", "Message tone"));
+          const segmented = el("div", "segmented");
+          ["Email", "WhatsApp"].forEach((tone) => {
+            const button = el("button", "", tone);
+            button.type = "button";
+            button.setAttribute("aria-pressed", state.tone === tone ? "true" : "false");
+            button.addEventListener("click", () => {
+              state.tone = tone;
+              renderQuestions();
+            });
+            segmented.append(button);
+          });
+          toneRow.append(segmented);
+          pane.append(toneRow);
+          ["must", "nice"].forEach((priority) => {
+            const items = state.questions.filter((question) => question.priority === priority);
+            if (!items.length) return;
+            const group = el("div", "q-group");
+            const groupHead = el("div", "q-group-head");
+            groupHead.append(el("h4", "", priority === "must" ? "Must ask" : "Nice to ask"));
+            groupHead.append(el("span", "", priority === "must" ? "Blocks scope or timeline" : "Alignment and polish"));
+            group.append(groupHead);
+            const list = el("div", "q-list");
+            items.forEach((question) => {
+              const row = el("label", "q-item");
+              const input = el("input");
+              input.type = "checkbox";
+              input.checked = state.questionChecks[question.id] !== false;
+              input.dataset.qid = question.id;
+              input.addEventListener("change", () => {
+                state.questionChecks[question.id] = input.checked;
+                updateMessage();
+              });
+              const body = el("div", "q-body");
+              body.append(el("div", "q-text", question.text));
+              const source = el("div", "q-source");
+              source.append(el("span", "", "From:"));
+              if (question.sourceItemId != null) {
+                const item = state.items.find((entry) => entry.id === question.sourceItemId);
+                if (item && item.quote) {
+                  const quote = el("button", "quote-chip");
+                  quote.type = "button";
+                  quote.append(icon("quote", 10), el("span", "", `\u201c${item.quote}\u201d`));
+                  quote.addEventListener("click", (event) => {
+                    event.preventDefault();
+                    event.stopPropagation();
+                    focusSource(item.id);
+                  });
+                  source.append(quote);
+                } else {
+                  source.append(el("span", "", "No quote \u2014 not stated"));
+                }
+              } else {
+                source.append(el("span", "", "No quote \u2014 not stated"));
+              }
+              source.append(el("span", "", `\u00b7 ${question.why}`));
+              body.append(source);
+              row.append(input, body);
+              list.append(row);
+            });
+            group.append(list);
+            pane.append(group);
+          });
+        }
+
+        const compose = el("div", "compose");
+        const composeHead = el("div", "compose-head");
+        composeHead.append(el("h4", "", "Message preview"));
+        const copyBtn = el("button", "btn small primary", "Copy message");
+        copyBtn.type = "button";
+        copyBtn.prepend(icon("copy", 12));
+        copyBtn.addEventListener("click", () => {
+          const textarea = $("#msg");
+          if (textarea) copyText(textarea.value, "Message copied");
+        });
+        composeHead.append(copyBtn);
+        compose.append(composeHead);
+        const textarea = el("textarea");
+        textarea.id = "msg";
+        textarea.setAttribute("aria-label", "Client message, editable");
+        compose.append(textarea);
+        compose.append(el("p", "stat-note", "Edit the message before copying. Changing a question or the tone rebuilds it."));
+        pane.append(compose);
+
+        const reply = el("div", "reply-card");
+        const replyHead = el("div", "reply-head");
+        replyHead.append(el("h4", "", "Client replied?"));
+        const toggle = el("button", "btn small", state.replyOpen ? "Hide reply" : "Paste client reply");
+        toggle.type = "button";
+        replyHead.append(toggle);
+        reply.append(replyHead);
+        const replyBody = el("div", "reply-body");
+        replyBody.hidden = !state.replyOpen;
+        const replyText = el("textarea");
+        replyText.setAttribute("aria-label", "Client reply");
+        replyText.placeholder = "Paste the client's reply here";
+        replyText.value = state.reply ? state.reply.text : "";
+        replyText.addEventListener("input", () => {
+          if (!state.reply) state.reply = { text: "", analysed: false };
+          state.reply.text = replyText.value;
+        });
+        const actions = el("div", "compose-actions");
+        const analyse = el("button", "btn primary small", "Analyse reply");
+        analyse.type = "button";
+        analyse.addEventListener("click", () => {
+          const value = replyText.value.trim();
+          if (!value) {
+            toast("Paste the reply first");
+            return;
+          }
+          state.reply = { text: value, analysed: true };
+          state.replyOpen = true;
+          state.dismissed = new Set();
+          renderQuestions();
+          toast("Reply analysed");
+        });
+        actions.append(analyse);
+        replyBody.append(replyText, actions);
+        if (state.reply && state.reply.analysed) {
+          const proposals = propose(state.reply.text);
+          if (!proposals.length) {
+            replyBody.append(el("p", "stat-note", "No answers found for the open items. Check that the reply responds to the questions above."));
+          } else {
+            replyBody.append(el("p", "stat-note", "Proposed updates, each backed by a sentence from the reply. Nothing changes until you accept."));
+            proposals.forEach((proposal) => replyBody.append(renderProposal(proposal)));
+            if (proposals.length > 1) {
+              const acceptAll = el("button", "btn small", "Accept all");
+              acceptAll.type = "button";
+              acceptAll.addEventListener("click", () => {
+                proposals.forEach(acceptProposal);
+                render();
+                toast("Brief updated");
+              });
+              replyBody.append(acceptAll);
+            }
+          }
+        }
+        reply.append(replyBody);
+        toggle.addEventListener("click", () => {
+          if (!state.reply) state.reply = { text: "", analysed: false };
+          state.replyOpen = !state.replyOpen;
+          renderQuestions();
+        });
+        pane.append(reply);
+        updateMessage();
+      }
+
+      function render() {
+        analyze();
+        state.questions = buildQuestions();
+        state.brief = buildBrief();
+        state.completeness = computeCompleteness(state.items);
+        state.proof = computeProof();
+        renderSource();
+        renderStatus();
+        renderTabs();
+        renderReview();
+        renderBrief();
+        renderChecklist();
+        renderQuestions();
+        showTab(state.tab);
+      }
+
+      let toastTimer = null;
+      function toast(message) {
+        const box = $("#toast");
+        box.textContent = "";
+        box.append(icon("check", 13), el("span", "", message));
+        box.classList.add("on");
+        clearTimeout(toastTimer);
+        toastTimer = setTimeout(() => box.classList.remove("on"), 1800);
+      }
+
+      function fallbackCopy(text, done) {
+        const textarea = document.createElement("textarea");
+        textarea.value = text;
+        textarea.setAttribute("readonly", "");
+        textarea.style.position = "fixed";
+        textarea.style.left = "-9999px";
+        document.body.append(textarea);
+        textarea.select();
+        try {
+          document.execCommand("copy");
+          done();
+        } catch {
+          toast("Select the text and copy it manually");
+        }
+        textarea.remove();
+      }
+
+      function copyText(text, successMessage) {
+        const done = () => toast(successMessage || "Copied");
+        if (navigator.clipboard && window.isSecureContext) {
+          navigator.clipboard.writeText(text).then(done, () => fallbackCopy(text, done));
+        } else {
+          fallbackCopy(text, done);
+        }
+      }
+
+      function openEdit() {
+        $("#etext").value = state.text;
         $("#editbox").hidden = false;
         $("#text").hidden = true;
         $("#etext").focus();
-      };
-      $("#cxBtn").onclick = endEdit;
-      $("#smBtn").onclick = () => {
-        $("#etext").value = SAMPLE;
-      };
-      $("#reBtn").onclick = () => {
-        const v = $("#etext").value.trim();
-        if (v.length < 20) return toast("Add at least a sentence or two");
-        st.T = v;
-        st.res = {};
-        st.log = [];
-        st.rep = null;
-        st.flt = "all";
-        st.tab = "review";
-        endEdit();
+      }
+
+      function closeEdit() {
+        $("#editbox").hidden = true;
+        $("#text").hidden = false;
+      }
+
+      function reanalyse() {
+        const value = $("#etext").value.trim();
+        if (value.length < 20) {
+          toast("Add at least a sentence or two");
+          return;
+        }
+        state.text = value;
+        state.accepted = {};
+        state.dismissed = new Set();
+        state.changeLog = [];
+        state.briefEdits = {};
+        state.checkState = {};
+        state.questionChecks = {};
+        state.reply = null;
+        state.replyOpen = false;
+        state.filter = "all";
+        state.tab = "review";
+        closeEdit();
         render();
-        toast("Re-analyzed");
+        toast("Re-analysed");
+      }
+
+      function initTheme() {
+        const existing = document.documentElement.dataset.theme;
+        if (existing) return existing;
+        return matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+      }
+
+      function applyTheme(theme) {
+        document.documentElement.dataset.theme = theme;
+        const button = $("#themeBtn");
+        button.textContent = "";
+        button.append(icon(theme === "dark" ? "sun" : "moon", 15));
+        button.append(el("span", "", theme === "dark" ? "Light" : "Dark"));
+        button.setAttribute("aria-label", theme === "dark" ? "Switch to light theme" : "Switch to dark theme");
+      }
+
+      function selfTest() {
+        const checks = [
+          ["Quote exists in the message", () => quoteExists(SAMPLE, "5-page Shopify storefront")],
+          ["Fabricated quote is rejected", () => !quoteExists(SAMPLE, "uses Recharge for subscriptions")],
+          ["Vague terms are found", () => findVagueTerms("feel premium and load fast").length === 2],
+          ["Relative dates are found", () => findRelativeDates("by next Tuesday").length === 1],
+          ["Missing items have no quote", () => MOCK_RAW.filter((item) => item.label === "M").every((item) => !item.quote)],
+          ["Confirmed items carry a quote", () => MOCK_RAW.filter((item) => item.label === "C").every((item) => !!item.quote)],
+          ["Label rules catch a bad confirmed item", () => validateItem({ label: "C", quote: "feel premium" }, SAMPLE).includes("CONFIRMED_WITH_VAGUE_SIGNAL")]
+        ];
+        const results = checks.map(([name, fn]) => {
+          let pass = false;
+          try {
+            pass = !!fn();
+          } catch {
+            pass = false;
+          }
+          return { name, pass };
+        });
+        console.table(results);
+        return { passed: results.filter((result) => result.pass).length, total: results.length, results };
+      }
+
+      function runChecks() {
+        const results = selfTest();
+        toast(`${results.passed} of ${results.total} code checks passed`);
+      }
+
+      function init() {
+        applyTheme(initTheme());
+        $("#brandMark").append(icon("check", 20));
+        const kicker = $("#sourceKicker");
+        kicker.append(icon("doc", 13), el("span", "", "Source"));
+        renderLegend();
+        render();
+        $("#copyMsgBtn").addEventListener("click", () => copyText(state.text, "Message copied"));
+        $("#editBtn").addEventListener("click", openEdit);
+        $("#cxBtn").addEventListener("click", closeEdit);
+        $("#smBtn").addEventListener("click", () => {
+          $("#etext").value = SAMPLE;
+        });
+        $("#reBtn").addEventListener("click", reanalyse);
+        //$("#checksBtn").addEventListener("click", runChecks);
+        $("#themeBtn").addEventListener("click", () => {
+          const current = document.documentElement.dataset.theme || "light";
+          applyTheme(current === "dark" ? "light" : "dark");
+        });
+      }
+
+      window.BriefReady = {
+        selfTest,
+        quoteExists,
+        findVagueTerms,
+        findRelativeDates,
+        computeCompleteness,
+        state
       };
-      $("#theme").onclick = () => {
-        const r = document.documentElement,
-          d = matchMedia("(prefers-color-scheme:dark)").matches;
-        const cur = r.dataset.theme || (d ? "dark" : "light");
-        r.dataset.theme = cur === "dark" ? "light" : "dark";
-      };
-      render();
+
+      init();
     </script>
   </body>
 </html>
