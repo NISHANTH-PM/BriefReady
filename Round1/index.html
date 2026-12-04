@@ -1455,12 +1455,12 @@
       </section>
     </main>
 
-    <footer class="footer">
+    <!-- <footer class="footer">
       <span>Interactive prototype. Sample uses a mocked extractor; new text uses simple rules. No account. Nothing is stored.</span>
-      <!-- <span class="footer-actions">
+      <span class="footer-actions">
         <button class="btn small ghost" id="checksBtn" type="button">Run code checks</button>
-      </span> -->
-    </footer>
+      </span> 
+    </footer> -->
     <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
     <script>
@@ -2192,10 +2192,10 @@ Operations Lead, Roast & Co.`;
         const proofLeft = el("div");
         const proofKicker = el("div", "status-kicker");
         proofKicker.append(icon("code", 13), el("span", "", "Code check"));
-        proofLeft.append(proofKicker, el("h2", "", "Proof, not confidence"));
+        proofLeft.append(proofKicker, el("h2", "", "Proof"));
         proofHead.append(proofLeft);
         const proofBadge = el("span", "status-badge ready");
-        proofBadge.append(icon("check", 12), el("span", "", "Verified in your browser"));
+        proofBadge.append(icon("check", 12), el("span", "", "Verified"));
         proofHead.append(proofBadge);
         proofCard.append(proofHead);
         const proofBig = el("div", "big-stat");
