@@ -1,0 +1,166 @@
+@import "tailwindcss";
+
+:root {
+  /* Obsidian Notary — Chosen Canva Direction A */
+  --bg-canvas: #F8FAFC;
+  --bg-surface: #FFFFFF;
+  --bg-subtle: #F1F5F9;
+  --bg-evidence: #0B132B;
+  --bg-evidence-elevated: #162244;
+
+  --border-subtle: #E2E8F0;
+  --border-strong: #CBD5E1;
+
+  --ink-primary: #0F172A;
+  --ink-secondary: #334155;
+  --ink-muted: #475569;
+  --ink-on-evidence: #F8FAFC;
+  --ink-on-evidence-muted: #CBD5E1;
+
+  --accent-indigo: #3B5BDB;
+  --accent-indigo-hover: #2F4BC4;
+  --accent-indigo-soft: #EEF2FF;
+  --accent-indigo-border: #C7D2FE;
+
+  /* WCAG AA+ Status Palette */
+  --status-confirmed-fg: #047857;
+  --status-confirmed-bg: #ECFDF5;
+  --status-confirmed-border: #6EE7B7;
+
+  --status-unclear-fg: #B45309;
+  --status-unclear-bg: #FFFBEB;
+  --status-unclear-border: #FCD34D;
+
+  --status-missing-fg: #BE123C;
+  --status-missing-bg: #FFF1F2;
+  --status-missing-border: #FDA4AF;
+
+  --font-display: 'Fraunces', Georgia, serif;
+  --font-sans: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
+
+  --shadow-card: 0 1px 2px rgba(15, 23, 42, 0.05);
+  --shadow-elevated: 0 10px 25px -5px rgba(15, 23, 42, 0.08), 0 4px 10px -4px rgba(15, 23, 42, 0.04);
+}
+
+[data-theme='dark'] {
+  --bg-canvas: #090D16;
+  --bg-surface: #111827;
+  --bg-subtle: #1E293B;
+  --bg-evidence: #050811;
+  --bg-evidence-elevated: #111A33;
+
+  --border-subtle: #1F2937;
+  --border-strong: #334155;
+
+  --ink-primary: #F8FAFC;
+  --ink-secondary: #CBD5E1;
+  --ink-muted: #94A3B8;
+  --ink-on-evidence: #F8FAFC;
+  --ink-on-evidence-muted: #94A3B8;
+
+  --accent-indigo: #6382FF;
+  --accent-indigo-hover: #7D97FF;
+  --accent-indigo-soft: #17203F;
+  --accent-indigo-border: #2C3E7A;
+
+  --status-confirmed-fg: #34D399;
+  --status-confirmed-bg: #06281E;
+  --status-confirmed-border: #065F46;
+
+  --status-unclear-fg: #FBBF24;
+  --status-unclear-bg: #2B1C06;
+  --status-unclear-border: #78350F;
+
+  --status-missing-fg: #FB7185;
+  --status-missing-bg: #2D0C16;
+  --status-missing-border: #881337;
+
+  --shadow-card: 0 1px 2px rgba(0, 0, 0, 0.4);
+  --shadow-elevated: 0 12px 30px -6px rgba(0, 0, 0, 0.55);
+}
+
+html,
+body {
+  background-color: var(--bg-canvas);
+  color: var(--ink-primary);
+  font-family: var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+.font-display {
+  font-family: var(--font-display);
+}
+
+/* Signature Animations */
+@keyframes hallucinationFlash {
+  0% {
+    background-color: var(--status-confirmed-bg);
+    transform: translateY(-4px);
+  }
+  35% {
+    background-color: #FECDD3;
+    transform: scale(1.01);
+  }
+  100% {
+    background-color: var(--status-missing-bg);
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes stampSlam {
+  0% {
+    opacity: 0;
+    transform: scale(1.35) rotate(-6deg);
+  }
+  70% {
+    opacity: 1;
+    transform: scale(0.96) rotate(1deg);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1) rotate(0deg);
+  }
+}
+
+@keyframes quotePulse {
+  0% {
+    box-shadow: 0 0 0 0 rgba(59, 91, 219, 0.5);
+  }
+  70% {
+    box-shadow: 0 0 0 6px rgba(59, 91, 219, 0);
+  }
+  100% {
+    box-shadow: 0 0 0 0 rgba(59, 91, 219, 0);
+  }
+}
+
+.animate-hallucination-catch {
+  animation: hallucinationFlash 850ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.animate-stamp {
+  animation: stampSlam 420ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.animate-quote-pulse {
+  animation: quotePulse 850ms ease-out;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-hallucination-catch,
+  .animate-stamp,
+  .animate-quote-pulse {
+    animation: none !important;
+  }
+
+  * {
+    scroll-behavior: auto !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+:focus-visible {
+  outline: 2px solid var(--accent-indigo);
+  outline-offset: 2px;
+}
