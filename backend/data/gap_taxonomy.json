@@ -1,0 +1,68 @@
+{
+  "version": "1.0",
+  "taxonomy": [
+    {
+      "key": "pages",
+      "category": "Scope",
+      "label": "Pages",
+      "priority": "must",
+      "aliases": ["Scope", "Page", "Pages"],
+      "missing_claim": "Pages or screens to include are not specified",
+      "question": "Which pages or screens should the project include?"
+    },
+    {
+      "key": "features",
+      "category": "Feature",
+      "label": "Features",
+      "priority": "must",
+      "aliases": ["Feature", "Features", "Deliverable", "Tooling"],
+      "missing_claim": "Required features or functionality are not specified",
+      "question": "Which core features or user flows are required?"
+    },
+    {
+      "key": "content_owner",
+      "category": "Content",
+      "label": "Content owner",
+      "priority": "must",
+      "aliases": ["Content", "Client provides", "Content owner"],
+      "missing_claim": "Who provides the copy, imagery, and content is not stated",
+      "question": "Who will provide the written copy, images, and brand assets?"
+    },
+    {
+      "key": "deadline",
+      "category": "Deadline",
+      "label": "Deadline",
+      "priority": "must",
+      "aliases": ["Deadline", "Date", "Timeline"],
+      "missing_claim": "No target launch date or deadline is stated",
+      "question": "What is the target calendar deadline for launch?"
+    },
+    {
+      "key": "budget",
+      "category": "Budget",
+      "label": "Budget",
+      "priority": "must",
+      "aliases": ["Budget", "Budget covers"],
+      "missing_claim": "No project budget or cap is stated",
+      "question": "What is the approved budget range or cap for this project?"
+    },
+    {
+      "key": "definition_of_done",
+      "category": "Definition of done",
+      "label": "Definition of done",
+      "priority": "nice",
+      "aliases": ["Definition of done", "Approval", "Acceptance"],
+      "missing_claim": "Who approves the final work and acceptance criteria are not stated",
+      "question": "Who approves the final work, and what counts as finished?"
+    },
+    {
+      "key": "platform",
+      "category": "Platform",
+      "label": "Platform",
+      "priority": "nice",
+      "aliases": ["Platform", "Platform and size", "Tech stack"],
+      "missing_claim": "Target platform or tech stack is not specified",
+      "question": "Which platform or technology stack should this be built on?"
+    }
+  ]
+}
