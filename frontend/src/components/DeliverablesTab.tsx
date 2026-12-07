@@ -76,8 +76,8 @@ export const DeliverablesTab: React.FC<DeliverablesTabProps> = ({
         <div
           className="rounded-xl border p-6 text-center text-sm"
           style={{
-            backgroundColor: 'var(--bg-paper)',
-            borderColor: 'var(--border-stone)',
+            backgroundColor: 'var(--bg-canvas)',
+            borderColor: 'var(--border-subtle)',
             color: 'var(--ink-secondary)',
           }}
         >
@@ -95,15 +95,15 @@ export const DeliverablesTab: React.FC<DeliverablesTabProps> = ({
                   aria-pressed={isChecked}
                   className="w-full text-left rounded-xl border p-3.5 flex items-start justify-between gap-3 cursor-pointer transition-colors"
                   style={{
-                    backgroundColor: isChecked ? 'var(--bg-subtle)' : 'var(--bg-paper)',
-                    borderColor: 'var(--border-stone)',
+                    backgroundColor: isChecked ? 'var(--bg-subtle)' : 'var(--bg-surface)',
+                    borderColor: 'var(--border-subtle)',
                   }}
                 >
                   <div className="flex items-start gap-3 min-w-0">
                     {isChecked ? (
                       <CheckSquare
                         className="w-4 h-4 mt-0.5 shrink-0"
-                        style={{ color: 'var(--accent-cobalt)' }}
+                        style={{ color: 'var(--accent-primary)' }}
                         aria-hidden
                       />
                     ) : (

@@ -1,11 +1,12 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Check, ChevronDown, ChevronUp, Edit2, Lock, Quote } from 'lucide-react';
+import { AlertTriangle, Check, ChevronDown, ChevronUp, Edit2, Lock, Quote } from 'lucide-react';
 import { normalizeText } from '../engine/verifier';
-import type { BriefCategory, BriefItem, BriefStatus } from '../types/brief';
+import type { BriefCategory, BriefItem, BriefStatus, ContradictionItem } from '../types/brief';
 import { StatusBadge } from './StatusBadge';
 
 interface DraftBriefTabProps {
   items: BriefItem[];
+  contradictions?: ContradictionItem[];
   statusFilter: 'all' | BriefStatus;
   activeItemId: string | null;
   hoveredItemId: string | null;
@@ -67,6 +68,7 @@ const ParaphraseDiffText: React.FC<{ value: string; sourceQuote: string }> = ({
 
 export const DraftBriefTab: React.FC<DraftBriefTabProps> = ({
   items,
+  contradictions = [],
   statusFilter,
   activeItemId,
   hoveredItemId,
@@ -126,6 +128,31 @@ export const DraftBriefTab: React.FC<DraftBriefTabProps> = ({
 
   return (
     <div className="space-y-4">
+      {contradictions.length > 0 && (
+        <div
+          role="alert"
+          className="rounded-xl border p-3 space-y-1.5"
+          style={{
+            backgroundColor: 'var(--status-unclear-bg)',
+            borderColor: 'var(--status-unclear-border)',
+            color: 'var(--status-unclear-fg)',
+          }}
+        >
+          <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider">
+            <AlertTriangle className="w-4 h-4 shrink-0" aria-hidden />
+            <span>
+              {contradictions.length}{' '}
+              {contradictions.length === 1 ? 'Contradiction Detected' : 'Contradictions Detected'}
+            </span>
+          </div>
+          {contradictions.map((c) => (
+            <p key={c.id} className="text-xs leading-relaxed" style={{ color: 'var(--ink-primary)' }}>
+              {c.description}
+            </p>
+          ))}
+        </div>
+      )}
+
       {CATEGORY_ORDER.map((category) => {
         const categoryItems = filteredItems.filter((item) => item.category === category);
         if (categoryItems.length === 0) return null;
@@ -328,7 +355,7 @@ export const DraftBriefTab: React.FC<DraftBriefTabProps> = ({
                             <button
                               type="button"
                               onClick={() => onToggleStatus(item.id)}
-                              className="opacity-0 group-hover:opacity-100 focus:opacity-100 text-[11px] font-semibold px-2 py-0.5 rounded border cursor-pointer transition-opacity"
+                              className="opacity-85 hover:opacity-100 focus:opacity-100 text-[11px] font-semibold px-2 py-0.5 rounded border cursor-pointer transition-opacity"
                               style={{
                                 color: 'var(--status-confirmed-fg)',
                                 backgroundColor: 'var(--status-confirmed-bg)',
@@ -344,7 +371,7 @@ export const DraftBriefTab: React.FC<DraftBriefTabProps> = ({
                             onClick={() => startEditing(item)}
                             aria-label={`Edit ${item.value}`}
                             title="Edit value"
-                            className="opacity-0 group-hover:opacity-100 focus:opacity-100 p-1.5 rounded-md border cursor-pointer transition-opacity"
+                            className="opacity-85 hover:opacity-100 focus:opacity-100 p-1.5 rounded-md border cursor-pointer transition-opacity"
                             style={{
                               backgroundColor: 'var(--bg-canvas)',
                               borderColor: 'var(--border-strong)',

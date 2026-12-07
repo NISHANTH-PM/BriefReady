@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef } from 'react';
-import { Edit3, FileText, Sparkles } from 'lucide-react';
+import { AlertTriangle, CheckCircle2, Edit3, FileText, Sparkles } from 'lucide-react';
 import { SAMPLE_INPUTS } from '../data/samples';
 import { findQuoteRange } from '../engine/verifier';
 import type { BriefItem, BriefStatus } from '../types/brief';
@@ -65,7 +65,18 @@ export const SourcePane: React.FC<SourcePaneProps> = ({
 
     for (const item of items) {
       if (item.status === 'missing' || !item.source_quote) continue;
-      const range = findQuoteRange(sourceText, item.source_quote);
+      let range = null;
+      if (
+        item.start_offset != null &&
+        item.end_offset != null &&
+        item.start_offset >= 0 &&
+        item.end_offset <= sourceText.length &&
+        sourceText.slice(item.start_offset, item.end_offset) === item.source_quote
+      ) {
+        range = { start: item.start_offset, end: item.end_offset };
+      } else {
+        range = findQuoteRange(sourceText, item.source_quote);
+      }
       if (range) {
         matches.push({
           ...range,
@@ -233,24 +244,18 @@ export const SourcePane: React.FC<SourcePaneProps> = ({
               color: 'var(--ink-secondary)',
             }}
           >
-            <span className="inline-flex items-center gap-1.5">
-              <span
-                className="w-2.5 h-2.5 rounded-sm border"
-                style={{
-                  backgroundColor: 'var(--status-confirmed-bg)',
-                  borderColor: 'var(--status-confirmed-border)',
-                }}
+            <span className="inline-flex items-center gap-1.5 font-medium">
+              <CheckCircle2
+                className="w-3.5 h-3.5 shrink-0"
+                style={{ color: 'var(--status-confirmed-fg)' }}
                 aria-hidden
               />
               Confirmed quote
             </span>
-            <span className="inline-flex items-center gap-1.5">
-              <span
-                className="w-2.5 h-2.5 rounded-sm border"
-                style={{
-                  backgroundColor: 'var(--status-unclear-bg)',
-                  borderColor: 'var(--status-unclear-border)',
-                }}
+            <span className="inline-flex items-center gap-1.5 font-medium">
+              <AlertTriangle
+                className="w-3.5 h-3.5 shrink-0"
+                style={{ color: 'var(--status-unclear-fg)' }}
                 aria-hidden
               />
               Unclear term

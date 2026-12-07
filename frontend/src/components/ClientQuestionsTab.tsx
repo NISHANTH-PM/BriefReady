@@ -1,17 +1,19 @@
 import React, { useMemo } from 'react';
-import { Check, Copy } from 'lucide-react';
+import { Check, Copy, Reply } from 'lucide-react';
 import type { BriefItem } from '../types/brief';
 import { StatusBadge } from './StatusBadge';
 
 interface ClientQuestionsTabProps {
   items: BriefItem[];
   onCopyText: (text: string, key: string) => void;
+  onOpenReplyMerger?: () => void;
   copiedKey: string | null;
 }
 
 export const ClientQuestionsTab: React.FC<ClientQuestionsTabProps> = ({
   items,
   onCopyText,
+  onOpenReplyMerger,
   copiedKey,
 }) => {
   const questions = useMemo(() => {
@@ -51,6 +53,29 @@ export const ClientQuestionsTab: React.FC<ClientQuestionsTabProps> = ({
 
   return (
     <div className="space-y-5">
+      {onOpenReplyMerger && (
+        <div
+          className="rounded-xl border px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2"
+          style={{
+            backgroundColor: 'var(--accent-primary-soft)',
+            borderColor: 'var(--accent-primary-border)',
+          }}
+        >
+          <p className="text-xs font-medium" style={{ color: 'var(--ink-primary)' }}>
+            Got an answer back from the client? Verify reply sentences before updating the brief.
+          </p>
+          <button
+            type="button"
+            onClick={onOpenReplyMerger}
+            className="inline-flex items-center gap-1.5 text-xs font-semibold px-3 py-1.5 rounded-lg text-white cursor-pointer transition-colors shrink-0"
+            style={{ backgroundColor: 'var(--accent-primary)' }}
+          >
+            <Reply className="w-3.5 h-3.5" aria-hidden />
+            Merge client reply
+          </button>
+        </div>
+      )}
+
       {mustAsk.length > 0 && (
         <div className="space-y-2">
           <div className="flex items-center justify-between">

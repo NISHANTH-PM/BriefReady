@@ -12,6 +12,7 @@ import {
   Mail,
   MessageSquare,
   Moon,
+  Reply,
   Sun,
 } from 'lucide-react';
 import { BrandMark } from './components/BrandMark';
@@ -19,21 +20,31 @@ import { ClientQuestionsTab } from './components/ClientQuestionsTab';
 import { DeliverablesTab } from './components/DeliverablesTab';
 import { DraftBriefTab } from './components/DraftBriefTab';
 import { LoadingStepper } from './components/LoadingStepper';
+import { ReplyMergerModal } from './components/ReplyMergerModal';
 import { SourcePane } from './components/SourcePane';
 import { TrustBar } from './components/TrustBar';
 import { ExtractionError, extractBrief } from './engine/extractor';
+import { computeBriefMetrics } from './engine/verifier';
 import type {
   BriefItem,
   BriefStatus,
+  ContradictionItem,
   LoadingStage,
   MessageTone,
+  ReplyUpdateProposal,
   VerificationSummary,
 } from './types/brief';
 import { draftClientMessage } from './utils/messageFormatter';
 import { clearDraft, loadDraft, saveDraft } from './utils/storage';
 
-type WorkspaceTab = 'brief' | 'deliverables' | 'questions';
+type WorkspaceTab = 'questions' | 'brief' | 'deliverables';
 type MobilePane = 'message' | 'brief';
+
+const WORKSPACE_TABS: Array<{ id: WorkspaceTab; label: string }> = [
+  { id: 'questions', label: 'Client Questions' },
+  { id: 'brief', label: 'Draft Brief' },
+  { id: 'deliverables', label: 'Deliverables Checklist' },
+];
 
 export function App() {
   const [theme, setTheme] = useState<'light' | 'dark'>('light');
@@ -47,6 +58,12 @@ export function App() {
   const [verification, setVerification] = useState<VerificationSummary | null>(
     initialSaved?.verification ?? null
   );
+  const [contradictions, setContradictions] = useState<ContradictionItem[]>(
+    initialSaved?.contradictions ?? []
+  );
+  const [extractorMode, setExtractorMode] = useState<'backend-api' | 'mock-sample' | 'heuristic'>(
+    initialSaved?.extractorMode ?? 'heuristic'
+  );
 
   const [loadingStage, setLoadingStage] = useState<LoadingStage>('idle');
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -57,6 +74,7 @@ export function App() {
   const [activeItemId, setActiveItemId] = useState<string | null>(null);
   const [hoveredItemId, setHoveredItemId] = useState<string | null>(null);
   const [replayKey, setReplayKey] = useState(0);
+  const [replyModalOpen, setReplyModalOpen] = useState(false);
 
   const [messageTone, setMessageTone] = useState<MessageTone>('whatsapp');
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
@@ -72,12 +90,14 @@ export function App() {
         sourceText,
         items,
         verification,
+        contradictions,
+        extractorMode,
         updatedAt: Date.now(),
       });
     } else if (!sourceText.trim()) {
       clearDraft();
     }
-  }, [paneMode, sourceText, items, verification]);
+  }, [paneMode, sourceText, items, verification, contradictions, extractorMode]);
 
   const showToast = useCallback((msg: string) => {
     setToastMsg(msg);
@@ -114,7 +134,7 @@ export function App() {
       const prefersReduced =
         typeof window !== 'undefined' &&
         window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-      const stepDelay = prefersReduced ? 30 : 260;
+      const stepDelay = prefersReduced ? 30 : 220;
 
       setLoadingStage('extracting');
       await new Promise((r) => setTimeout(r, stepDelay));
@@ -125,11 +145,13 @@ export function App() {
       try {
         const result = await extractBrief(targetText);
         setLoadingStage('done');
-        await new Promise((r) => setTimeout(r, prefersReduced ? 20 : 160));
+        await new Promise((r) => setTimeout(r, prefersReduced ? 20 : 140));
 
         setSourceText(targetText);
         setItems(result.items);
         setVerification(result.verification);
+        setContradictions(result.contradictions ?? []);
+        setExtractorMode(result.extractorMode);
         setPaneMode('analyzed');
         setStatusFilter('all');
         setActiveTab('brief');
@@ -168,7 +190,8 @@ export function App() {
     setItems((prev) =>
       prev.map((item) => {
         if (item.id !== itemId) return item;
-        const nextStatus = item.status === 'unclear' ? 'confirmed' : 'unclear';
+        const nextStatus: BriefStatus = item.status === 'unclear' ? 'confirmed' : 'unclear';
+        showToast(nextStatus === 'confirmed' ? 'Status updated to Confirmed' : 'Status updated to Unclear');
         return {
           ...item,
           status: nextStatus,
@@ -176,7 +199,6 @@ export function App() {
         };
       })
     );
-    showToast('Status updated to Confirmed');
   };
 
   const handleToggleCheck = (itemId: string) => {
@@ -192,10 +214,50 @@ export function App() {
     setActiveTab('brief');
   };
 
+  const handleAcceptReplyProposal = (proposal: ReplyUpdateProposal) => {
+    const nextStatus: BriefStatus =
+      proposal.proposed_label === 'Confirmed' ? 'confirmed' : 'unclear';
+    setItems((prev) =>
+      prev.map((item) =>
+        item.id === proposal.item_id
+          ? {
+              ...item,
+              value: proposal.proposed_text,
+              status: nextStatus,
+              reply_quote: proposal.reply_quote,
+              edited_by_user: true,
+            }
+          : item
+      )
+    );
+    showToast('Brief updated from verified reply');
+  };
+
+  const handleTabKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
+    const idx = WORKSPACE_TABS.findIndex((t) => t.id === activeTab);
+    if (idx < 0) return;
+    let nextIdx = -1;
+    if (e.key === 'ArrowRight') nextIdx = (idx + 1) % WORKSPACE_TABS.length;
+    if (e.key === 'ArrowLeft') nextIdx = (idx - 1 + WORKSPACE_TABS.length) % WORKSPACE_TABS.length;
+    if (e.key === 'Home') nextIdx = 0;
+    if (e.key === 'End') nextIdx = WORKSPACE_TABS.length - 1;
+    if (nextIdx >= 0) {
+      e.preventDefault();
+      const nextTab = WORKSPACE_TABS[nextIdx];
+      setActiveTab(nextTab.id);
+      document.getElementById(`tab-${nextTab.id}`)?.focus();
+    }
+  };
+
   const confirmedCount = items.filter((i) => i.status === 'confirmed').length;
   const unclearCount = items.filter((i) => i.status === 'unclear').length;
   const missingCount = items.filter((i) => i.status === 'missing').length;
   const openQuestionsCount = unclearCount + missingCount;
+
+  const liveMetrics = useMemo(
+    () => computeBriefMetrics(items, verification),
+    [items, verification]
+  );
 
   const draftedMessage = useMemo(
     () => draftClientMessage(items, messageTone),
@@ -204,7 +266,7 @@ export function App() {
 
   return (
     <div className="min-h-screen lg:h-screen lg:overflow-hidden flex flex-col">
-      {/* Dark Obsidian Navy Evidence Header */}
+      {/* Editorial Forest-Sage Evidence Header */}
       <header
         className="border-b shrink-0 z-30"
         style={{
@@ -246,7 +308,7 @@ export function App() {
         </div>
       </header>
 
-      {/* Main Split-Screen Workspace (Full available viewport height, single scrollbar per pane on desktop) */}
+      {/* Main Two-Panel Workspace */}
       <main className="flex-1 lg:min-h-0 max-w-[1440px] w-full mx-auto px-4 sm:px-6 py-4 flex flex-col gap-3">
         {/* Mobile Segmented Toggle [Message | Brief] */}
         <div
@@ -285,7 +347,7 @@ export function App() {
         </div>
 
         <div className="flex-1 lg:min-h-0 grid grid-cols-1 lg:grid-cols-12 gap-4 items-stretch">
-          {/* LEFT PANE: Unified Input / Annotated Document */}
+          {/* LEFT PANE: Unified Input / Annotated Source Client Message */}
           <div
             className={`lg:col-span-5 lg:h-full lg:min-h-0 ${
               mobilePane === 'message' ? 'block' : 'hidden lg:block'
@@ -309,7 +371,7 @@ export function App() {
             />
           </div>
 
-          {/* RIGHT PANE: Trust Bar + Filter Chips + 3 Tabs + Sticky Bottom Copy Bar */}
+          {/* RIGHT PANE: Proof Bar + Circular Gauges + Filter Pills + Tabs + Sticky Action Bar */}
           <section
             aria-label="Verified brief workspace"
             className={`lg:col-span-7 lg:h-full lg:min-h-0 flex flex-col gap-3 ${
@@ -327,7 +389,6 @@ export function App() {
                 <LoadingStepper stage={loadingStage} />
               </div>
             ) : paneMode === 'input' || items.length === 0 ? (
-              /* Empty State with Recurring Verified Stamp Motif */
               <div
                 className="flex-1 rounded-xl border flex flex-col items-center justify-center text-center p-8 gap-4"
                 style={{
@@ -339,9 +400,9 @@ export function App() {
                 <div
                   className="w-20 h-20 rounded-full border-2 border-dashed flex items-center justify-center"
                   style={{
-                    borderColor: 'var(--accent-indigo-border)',
-                    backgroundColor: 'var(--accent-indigo-soft)',
-                    color: 'var(--accent-indigo)',
+                    borderColor: 'var(--accent-primary-border)',
+                    backgroundColor: 'var(--accent-primary-soft)',
+                    color: 'var(--accent-primary)',
                   }}
                 >
                   <div className="text-center">
@@ -366,16 +427,17 @@ export function App() {
               </div>
             ) : (
               <>
-                {/* Hero Trust Bar */}
                 {verification && (
                   <TrustBar
                     verification={verification}
+                    metrics={liveMetrics}
+                    extractorMode={extractorMode}
                     onFocusItem={handleSelectItem}
                     onReplayCatch={() => setReplayKey((k) => k + 1)}
                   />
                 )}
 
-                {/* Filter Chips (All · Confirmed · Unclear · Missing) */}
+                {/* Filter Pills (All · Confirmed · Unclear · Missing) */}
                 <div
                   role="group"
                   aria-label="Filter brief items by verification status"
@@ -388,9 +450,9 @@ export function App() {
                     className="inline-flex items-center gap-1.5 text-xs font-semibold px-3 py-1.5 rounded-full border cursor-pointer transition-colors"
                     style={{
                       backgroundColor:
-                        statusFilter === 'all' ? 'var(--accent-indigo)' : 'var(--bg-surface)',
+                        statusFilter === 'all' ? 'var(--accent-primary)' : 'var(--bg-surface)',
                       borderColor:
-                        statusFilter === 'all' ? 'var(--accent-indigo)' : 'var(--border-strong)',
+                        statusFilter === 'all' ? 'var(--accent-primary)' : 'var(--border-strong)',
                       color: statusFilter === 'all' ? '#FFFFFF' : 'var(--ink-primary)',
                     }}
                   >
@@ -454,7 +516,7 @@ export function App() {
                   </button>
                 </div>
 
-                {/* Tabbed Review Card with Single Internal Scrollbar + Sticky Bottom Action Bar */}
+                {/* Tabbed Workspace Card */}
                 <div
                   className="flex-1 lg:min-h-0 flex flex-col rounded-xl border overflow-hidden"
                   style={{
@@ -463,10 +525,11 @@ export function App() {
                     boxShadow: 'var(--shadow-card)',
                   }}
                 >
-                  {/* Tab Bar */}
+                  {/* Tab Bar: Client Questions · Draft Brief · Deliverables Checklist */}
                   <div
                     role="tablist"
                     aria-label="Brief workspace tabs"
+                    onKeyDown={handleTabKeyDown}
                     className="flex border-b overflow-x-auto shrink-0"
                     style={{
                       backgroundColor: 'var(--bg-subtle)',
@@ -474,57 +537,20 @@ export function App() {
                     }}
                   >
                     <button
-                      role="tab"
-                      type="button"
-                      aria-selected={activeTab === 'brief'}
-                      onClick={() => setActiveTab('brief')}
-                      className="inline-flex items-center gap-2 px-4 py-2.5 text-xs sm:text-sm font-semibold border-b-2 whitespace-nowrap cursor-pointer transition-colors"
-                      style={{
-                        borderColor:
-                          activeTab === 'brief' ? 'var(--accent-indigo)' : 'transparent',
-                        color:
-                          activeTab === 'brief' ? 'var(--accent-indigo)' : 'var(--ink-secondary)',
-                        backgroundColor:
-                          activeTab === 'brief' ? 'var(--bg-surface)' : 'transparent',
-                      }}
-                    >
-                      <FileCheck2 className="w-4 h-4" aria-hidden />
-                      Draft Brief
-                    </button>
-
-                    <button
-                      role="tab"
-                      type="button"
-                      aria-selected={activeTab === 'deliverables'}
-                      onClick={() => setActiveTab('deliverables')}
-                      className="inline-flex items-center gap-2 px-4 py-2.5 text-xs sm:text-sm font-semibold border-b-2 whitespace-nowrap cursor-pointer transition-colors"
-                      style={{
-                        borderColor:
-                          activeTab === 'deliverables' ? 'var(--accent-indigo)' : 'transparent',
-                        color:
-                          activeTab === 'deliverables'
-                            ? 'var(--accent-indigo)'
-                            : 'var(--ink-secondary)',
-                        backgroundColor:
-                          activeTab === 'deliverables' ? 'var(--bg-surface)' : 'transparent',
-                      }}
-                    >
-                      <ClipboardList className="w-4 h-4" aria-hidden />
-                      Deliverables Checklist
-                    </button>
-
-                    <button
+                      id="tab-questions"
                       role="tab"
                       type="button"
                       aria-selected={activeTab === 'questions'}
+                      aria-controls="panel-questions"
+                      tabIndex={activeTab === 'questions' ? 0 : -1}
                       onClick={() => setActiveTab('questions')}
                       className="inline-flex items-center gap-2 px-4 py-2.5 text-xs sm:text-sm font-semibold border-b-2 whitespace-nowrap cursor-pointer transition-colors"
                       style={{
                         borderColor:
-                          activeTab === 'questions' ? 'var(--accent-indigo)' : 'transparent',
+                          activeTab === 'questions' ? 'var(--accent-primary)' : 'transparent',
                         color:
                           activeTab === 'questions'
-                            ? 'var(--accent-indigo)'
+                            ? 'var(--accent-primary)'
                             : 'var(--ink-secondary)',
                         backgroundColor:
                           activeTab === 'questions' ? 'var(--bg-surface)' : 'transparent',
@@ -544,13 +570,73 @@ export function App() {
                         </span>
                       )}
                     </button>
+
+                    <button
+                      id="tab-brief"
+                      role="tab"
+                      type="button"
+                      aria-selected={activeTab === 'brief'}
+                      aria-controls="panel-brief"
+                      tabIndex={activeTab === 'brief' ? 0 : -1}
+                      onClick={() => setActiveTab('brief')}
+                      className="inline-flex items-center gap-2 px-4 py-2.5 text-xs sm:text-sm font-semibold border-b-2 whitespace-nowrap cursor-pointer transition-colors"
+                      style={{
+                        borderColor:
+                          activeTab === 'brief' ? 'var(--accent-primary)' : 'transparent',
+                        color:
+                          activeTab === 'brief' ? 'var(--accent-primary)' : 'var(--ink-secondary)',
+                        backgroundColor:
+                          activeTab === 'brief' ? 'var(--bg-surface)' : 'transparent',
+                      }}
+                    >
+                      <FileCheck2 className="w-4 h-4" aria-hidden />
+                      Draft Brief
+                    </button>
+
+                    <button
+                      id="tab-deliverables"
+                      role="tab"
+                      type="button"
+                      aria-selected={activeTab === 'deliverables'}
+                      aria-controls="panel-deliverables"
+                      tabIndex={activeTab === 'deliverables' ? 0 : -1}
+                      onClick={() => setActiveTab('deliverables')}
+                      className="inline-flex items-center gap-2 px-4 py-2.5 text-xs sm:text-sm font-semibold border-b-2 whitespace-nowrap cursor-pointer transition-colors"
+                      style={{
+                        borderColor:
+                          activeTab === 'deliverables' ? 'var(--accent-primary)' : 'transparent',
+                        color:
+                          activeTab === 'deliverables'
+                            ? 'var(--accent-primary)'
+                            : 'var(--ink-secondary)',
+                        backgroundColor:
+                          activeTab === 'deliverables' ? 'var(--bg-surface)' : 'transparent',
+                      }}
+                    >
+                      <ClipboardList className="w-4 h-4" aria-hidden />
+                      Deliverables Checklist
+                    </button>
                   </div>
 
                   {/* Scrollable Tab Content */}
-                  <div className="flex-1 lg:min-h-0 overflow-y-auto p-3.5 sm:p-4">
+                  <div
+                    id={`panel-${activeTab}`}
+                    role="tabpanel"
+                    aria-labelledby={`tab-${activeTab}`}
+                    className="flex-1 lg:min-h-0 overflow-y-auto p-3.5 sm:p-4"
+                  >
+                    {activeTab === 'questions' && (
+                      <ClientQuestionsTab
+                        items={items}
+                        onCopyText={handleCopy}
+                        onOpenReplyMerger={() => setReplyModalOpen(true)}
+                        copiedKey={copiedKey}
+                      />
+                    )}
                     {activeTab === 'brief' && (
                       <DraftBriefTab
                         items={items}
+                        contradictions={contradictions}
                         statusFilter={statusFilter}
                         activeItemId={activeItemId}
                         hoveredItemId={hoveredItemId}
@@ -569,16 +655,9 @@ export function App() {
                         copiedKey={copiedKey}
                       />
                     )}
-                    {activeTab === 'questions' && (
-                      <ClientQuestionsTab
-                        items={items}
-                        onCopyText={handleCopy}
-                        copiedKey={copiedKey}
-                      />
-                    )}
                   </div>
 
-                  {/* Sticky Bottom Action Bar on EVERY Tab (and pinned to bottom on mobile) */}
+                  {/* Sticky Bottom Action Bar */}
                   <div
                     className="sticky bottom-0 z-20 px-4 py-2.5 border-t flex flex-wrap items-center justify-between gap-2 shrink-0"
                     style={{
@@ -606,7 +685,7 @@ export function App() {
                           className="inline-flex items-center gap-1.5 text-xs font-semibold px-2.5 py-1 rounded-md cursor-pointer transition-colors"
                           style={{
                             backgroundColor:
-                              messageTone === 'whatsapp' ? 'var(--accent-indigo)' : 'transparent',
+                              messageTone === 'whatsapp' ? 'var(--accent-primary)' : 'transparent',
                             color: messageTone === 'whatsapp' ? '#FFFFFF' : 'var(--ink-secondary)',
                           }}
                         >
@@ -620,7 +699,7 @@ export function App() {
                           className="inline-flex items-center gap-1.5 text-xs font-semibold px-2.5 py-1 rounded-md cursor-pointer transition-colors"
                           style={{
                             backgroundColor:
-                              messageTone === 'email' ? 'var(--accent-indigo)' : 'transparent',
+                              messageTone === 'email' ? 'var(--accent-primary)' : 'transparent',
                             color: messageTone === 'email' ? '#FFFFFF' : 'var(--ink-secondary)',
                           }}
                         >
@@ -630,29 +709,45 @@ export function App() {
                       </div>
                     </div>
 
-                    <button
-                      type="button"
-                      onClick={() => handleCopy(draftedMessage, 'sticky-client-msg')}
-                      className="inline-flex items-center gap-1.5 text-xs font-semibold px-3.5 py-1.5 rounded-lg text-white cursor-pointer transition-colors"
-                      style={{
-                        backgroundColor:
-                          copiedKey === 'sticky-client-msg'
-                            ? 'var(--status-confirmed-fg)'
-                            : 'var(--accent-indigo)',
-                      }}
-                    >
-                      {copiedKey === 'sticky-client-msg' ? (
-                        <>
-                          <Check className="w-3.5 h-3.5" aria-hidden />
-                          Copied {messageTone === 'whatsapp' ? 'WhatsApp' : 'Email'} message
-                        </>
-                      ) : (
-                        <>
-                          <Copy className="w-3.5 h-3.5" aria-hidden />
-                          Copy client message
-                        </>
-                      )}
-                    </button>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => setReplyModalOpen(true)}
+                        className="inline-flex items-center gap-1.5 text-xs font-semibold px-3 py-1.5 rounded-lg border cursor-pointer transition-colors"
+                        style={{
+                          backgroundColor: 'var(--bg-surface)',
+                          borderColor: 'var(--border-strong)',
+                          color: 'var(--ink-primary)',
+                        }}
+                      >
+                        <Reply className="w-3.5 h-3.5" aria-hidden />
+                        Merge reply
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => handleCopy(draftedMessage, 'sticky-client-msg')}
+                        className="inline-flex items-center gap-1.5 text-xs font-semibold px-3.5 py-1.5 rounded-lg text-white cursor-pointer transition-colors"
+                        style={{
+                          backgroundColor:
+                            copiedKey === 'sticky-client-msg'
+                              ? 'var(--status-confirmed-fg)'
+                              : 'var(--accent-primary)',
+                        }}
+                      >
+                        {copiedKey === 'sticky-client-msg' ? (
+                          <>
+                            <Check className="w-3.5 h-3.5" aria-hidden />
+                            Copied {messageTone === 'whatsapp' ? 'WhatsApp' : 'Email'} message
+                          </>
+                        ) : (
+                          <>
+                            <Copy className="w-3.5 h-3.5" aria-hidden />
+                            Copy client message
+                          </>
+                        )}
+                      </button>
+                    </div>
                   </div>
                 </div>
               </>
@@ -676,7 +771,13 @@ export function App() {
         </div>
       </footer>
 
-      {/* Toast Notification */}
+      <ReplyMergerModal
+        isOpen={replyModalOpen}
+        items={items}
+        onClose={() => setReplyModalOpen(false)}
+        onAcceptProposal={handleAcceptReplyProposal}
+      />
+
       {toastMsg && (
         <div
           role="status"
@@ -689,7 +790,7 @@ export function App() {
             boxShadow: 'var(--shadow-elevated)',
           }}
         >
-          <CheckCircle2 className="w-4 h-4 text-emerald-400" aria-hidden />
+          <CheckCircle2 className="w-4 h-4" style={{ color: '#5ED09E' }} aria-hidden />
           <span>{toastMsg}</span>
         </div>
       )}

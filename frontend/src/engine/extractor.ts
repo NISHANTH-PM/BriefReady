@@ -1,6 +1,7 @@
+import { analyzeViaBackend } from '../api/briefApi';
 import { SAMPLE_INPUTS } from '../data/samples';
 import type { BriefExtractionResult, BriefItem } from '../types/brief';
-import { normalizeText, verifyBriefItems } from './verifier';
+import { computeBriefMetrics, normalizeText, verifyBriefItems } from './verifier';
 
 export class ExtractionError extends Error {
   readonly code: 'EMPTY_INPUT' | 'RATE_LIMIT' | 'TIMEOUT';
@@ -603,18 +604,20 @@ export function extractBriefSync(text: string): BriefExtractionResult {
   }
 
   const { items, verification } = verifyBriefItems(trimmed, rawItems);
+  const metrics = computeBriefMetrics(items, verification);
 
   return {
     items,
     verification,
+    metrics,
     extractorMode,
   };
 }
 
 /**
  * Public async extractor interface.
- * Can be swapped for a real LLM API call later while keeping the deterministic
- * `verifyBriefItems` referee intact as the final source of truth.
+ * Calls POST /api/analyze when the FastAPI backend is reachable, and falls back
+ * gracefully to the offline deterministic verifier so static deployments still work.
  */
 export async function extractBrief(text: string): Promise<BriefExtractionResult> {
   const trimmed = text.trim();
@@ -637,6 +640,11 @@ export async function extractBrief(text: string): Promise<BriefExtractionResult>
       'TIMEOUT',
       'Extractor timed out after 15s. Your draft text is safe — please retry.'
     );
+  }
+
+  const backendResult = await analyzeViaBackend(trimmed);
+  if (backendResult) {
+    return backendResult;
   }
 
   return extractBriefSync(trimmed);
