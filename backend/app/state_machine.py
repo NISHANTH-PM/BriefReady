@@ -1,0 +1,277 @@
+"""Bounded plain-Python verification orchestrator (max 2 retries, failed-items-only, error-hash loop break)."""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import time
+from dataclasses import dataclass, field
+
+from app.llm_client import BaseLLMClient
+from app.sanitiser import SanitisedInput
+from app.schemas import BriefItem, PipelineTelemetry, ProposedItem, RejectedClaim, ValidationResult
+from app.validators import needs_claim_checker, validate_item
+
+
+@dataclass
+class VerificationRunResult:
+    """Output of the bounded verification state machine."""
+
+    verified_items: list[BriefItem]
+    rejected_claims: list[RejectedClaim]
+    total_proposed_quotes: int
+    telemetry: PipelineTelemetry
+    retry_history: list[dict[str, object]] = field(default_factory=list)
+
+
+def compute_error_set_hash(failing: list[tuple[ProposedItem, list[str]]]) -> str:
+    """Compute a deterministic hash over the failing (item_id, error_code) pairs."""
+    pairs = sorted(
+        (item.id, code)
+        for item, codes in failing
+        for code in codes
+    )
+    serialized = json.dumps(pairs, separators=(",", ":"))
+    return hashlib.sha256(serialized.encode("utf-8")).hexdigest()
+
+
+def _to_brief_item(
+    item: ProposedItem,
+    validation: ValidationResult,
+    force_unclear_on_retry: bool = False,
+) -> BriefItem:
+    label = validation.enforced_label
+    downgraded = False
+    reason = validation.reason or item.reason
+
+    # Critical safety invariant: never upgrade an item to Confirmed via retry.
+    if force_unclear_on_retry and label == "Confirmed":
+        label = "Unclear"
+        downgraded = True
+        reason = "Recovered on retry; capped at Unclear for human review."
+    elif item.label == "Confirmed" and label == "Unclear":
+        downgraded = True
+
+    return BriefItem(
+        id=item.id,
+        label=label,
+        category=item.category,
+        text=item.text,
+        quote=item.quote if label != "Missing" else None,
+        start_offset=validation.start_offset if label != "Missing" else None,
+        end_offset=validation.end_offset if label != "Missing" else None,
+        reason=reason,
+        detail_keys=list(item.detail_keys),
+        downgraded=downgraded,
+    )
+
+
+def _evaluate_batch(
+    items: list[ProposedItem],
+    clean_text: str,
+    llm_client: BaseLLMClient,
+    tokens_used: int,
+    max_tokens: int,
+    start_time: float,
+    max_time_seconds: float,
+) -> tuple[
+    list[tuple[ProposedItem, ValidationResult]],
+    list[tuple[ProposedItem, ValidationResult, list[str]]],
+    int,
+    bool,
+    float,
+]:
+    """Run deterministic validation + Temp-0 Claim Checker on a batch of items."""
+    passed: list[tuple[ProposedItem, ValidationResult]] = []
+    failing: list[tuple[ProposedItem, ValidationResult, list[str]]] = []
+    budget_exhausted = False
+    checker_ms = 0.0
+
+    for item in items:
+        validation = validate_item(item, clean_text)
+        codes = list(validation.error_codes)
+
+        if validation.valid and needs_claim_checker(item, validation):
+            elapsed = time.perf_counter() - start_time
+            if tokens_used >= max_tokens or elapsed >= max_time_seconds:
+                budget_exhausted = True
+                # Cannot verify semantic entailment within budget -> fail safely to Unclear/rejected.
+                codes.append("CLAIM_NOT_SUPPORTED")
+            else:
+                t_check = time.perf_counter()
+                supported, check_tokens = llm_client.check_claim(item.quote or "", item.text)
+                checker_ms += (time.perf_counter() - t_check) * 1000.0
+                tokens_used += check_tokens
+                if not supported:
+                    codes.append("CLAIM_NOT_SUPPORTED")
+
+        if not codes and validation.valid:
+            passed.append((item, validation))
+        else:
+            failing.append((item, validation, codes))
+
+    return passed, failing, tokens_used, budget_exhausted, checker_ms
+
+
+def run_verification_pipeline(
+    sanitised: SanitisedInput,
+    llm_client: BaseLLMClient,
+    request_id: str = "req-0",
+    max_retry_rounds: int = 2,
+    max_tokens: int = 12000,
+    max_time_seconds: float = 25.0,
+) -> VerificationRunResult:
+    """Execute Extract -> Validate -> ClaimCheck -> Bounded Failed-Items-Only Retries."""
+    # Hard cap at 2 retries regardless of caller configuration.
+    capped_max_retries = min(max(0, max_retry_rounds), 2)
+    start_time = time.perf_counter()
+    step_latencies_ms: dict[str, float] = {}
+    collected_errors: list[str] = []
+
+    t_extract = time.perf_counter()
+    proposed_items, tokens_used = llm_client.extract_claims(sanitised.wrapped_prompt)
+    step_latencies_ms["extract"] = round((time.perf_counter() - t_extract) * 1000.0, 2)
+
+    total_proposed_quotes = sum(1 for item in proposed_items if item.quote)
+
+    t_val = time.perf_counter()
+    passed_round0, failing, tokens_used, budget_exhausted, checker_ms = _evaluate_batch(
+        proposed_items,
+        sanitised.clean_text,
+        llm_client,
+        tokens_used,
+        max_tokens,
+        start_time,
+        max_time_seconds,
+    )
+    step_latencies_ms["validate_and_check"] = round((time.perf_counter() - t_val) * 1000.0, 2)
+    step_latencies_ms["claim_checker"] = round(checker_ms, 2)
+
+    verified_items: list[BriefItem] = [
+        _to_brief_item(item, validation, force_unclear_on_retry=False)
+        for item, validation in passed_round0
+    ]
+
+    retry_rounds = 0
+    stopped_reason = "all_passed" if not failing else ("budget_exhausted" if budget_exhausted else "max_retries")
+    retry_history: list[dict[str, object]] = []
+
+    for _, _, codes in failing:
+        collected_errors.extend(codes)
+
+    prev_hash = compute_error_set_hash([(item, codes) for item, _, codes in failing]) if failing else ""
+    t_retries = time.perf_counter()
+
+    while failing and retry_rounds < capped_max_retries:
+        elapsed = time.perf_counter() - start_time
+        if tokens_used >= max_tokens or elapsed >= max_time_seconds:
+            stopped_reason = "budget_exhausted"
+            break
+
+        retry_rounds += 1
+        failed_payload = [(item, codes) for item, _, codes in failing]
+        retried_items, retry_tokens = llm_client.retry_failed_items(
+            sanitised.wrapped_prompt,
+            failed_payload,
+        )
+        tokens_used += retry_tokens
+
+        # Keep track of any failed item omitted by the LLM retry response.
+        retried_by_id = {r.id: r for r in retried_items}
+        batch_to_recheck = [
+            retried_by_id.get(orig_item.id, orig_item)
+            for orig_item, _, _ in failing
+        ]
+
+        passed_retry, still_failing, tokens_used, budget_hit, _ = _evaluate_batch(
+            batch_to_recheck,
+            sanitised.clean_text,
+            llm_client,
+            tokens_used,
+            max_tokens,
+            start_time,
+            max_time_seconds,
+        )
+
+        for item, validation in passed_retry:
+            # Never upgrade an item to Confirmed via retry!
+            verified_items.append(_to_brief_item(item, validation, force_unclear_on_retry=True))
+
+        for _, _, codes in still_failing:
+            collected_errors.extend(codes)
+
+        new_hash = compute_error_set_hash([(item, codes) for item, _, codes in still_failing]) if still_failing else ""
+        retry_history.append(
+            {
+                "round": retry_rounds,
+                "retried_ids": [item.id for item, _, _ in failing],
+                "still_failing_ids": [item.id for item, _, _ in still_failing],
+                "error_hash": new_hash,
+            }
+        )
+
+        failing = still_failing
+        if not failing:
+            stopped_reason = "all_passed"
+            break
+        if budget_hit:
+            stopped_reason = "budget_exhausted"
+            break
+        if new_hash == prev_hash:
+            stopped_reason = "no_progress"
+            break
+        prev_hash = new_hash
+
+    step_latencies_ms["retries"] = round((time.perf_counter() - t_retries) * 1000.0, 2)
+
+    # Safe degradation for any item still failing after bounded retries.
+    rejected_claims: list[RejectedClaim] = []
+    for item, validation, codes in failing:
+        # If the quote IS verbatim in the text and the only failure was VAGUE_TERM_CONFIRMED,
+        # safely degrade to Unclear for human review (never Confirmed).
+        if set(codes) == {"VAGUE_TERM_CONFIRMED"} and validation.start_offset is not None:
+            verified_items.append(
+                BriefItem(
+                    id=item.id,
+                    label="Unclear",
+                    category=item.category,
+                    text=item.text,
+                    quote=item.quote,
+                    start_offset=validation.start_offset,
+                    end_offset=validation.end_offset,
+                    reason=validation.reason or "Vague or relative phrasing requires clarification.",
+                    detail_keys=list(item.detail_keys),
+                    downgraded=True,
+                )
+            )
+        else:
+            rejected_claims.append(
+                RejectedClaim(
+                    id=item.id,
+                    category=item.category,
+                    text=item.text,
+                    quote=item.quote,
+                    error_codes=codes,
+                    reason=validation.reason or "Claim failed deterministic verification.",
+                    retry_attempts=retry_rounds,
+                )
+            )
+
+    step_latencies_ms["total_verification"] = round((time.perf_counter() - start_time) * 1000.0, 2)
+
+    telemetry = PipelineTelemetry(
+        request_id=request_id,
+        step_latencies_ms=step_latencies_ms,
+        token_usage={"total_tokens": tokens_used, "max_tokens": max_tokens},
+        retry_rounds=retry_rounds,
+        stopped_reason=stopped_reason,
+        error_codes=sorted(set(collected_errors)),
+    )
+
+    return VerificationRunResult(
+        verified_items=verified_items,
+        rejected_claims=rejected_claims,
+        total_proposed_quotes=total_proposed_quotes,
+        telemetry=telemetry,
+        retry_history=retry_history,
+    )
