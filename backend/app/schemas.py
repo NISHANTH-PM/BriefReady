@@ -1,0 +1,232 @@
+"""Strict Pydantic v2 schemas for BriefReady API and internal verification pipeline."""
+
+from __future__ import annotations
+
+from typing import Literal
+
+from pydantic import BaseModel, ConfigDict, Field, field_validator
+
+Label = Literal["Confirmed", "Unclear", "Missing"]
+Priority = Literal["must", "nice"]
+QuestionStatus = Literal["open", "answered", "dismissed"]
+ChecklistStatus = Literal["confirmed", "unclear", "missing"]
+
+ErrorCode = Literal[
+    "QUOTE_NOT_FOUND",
+    "NUMBER_MISMATCH",
+    "VAGUE_TERM_CONFIRMED",
+    "CLAIM_NOT_SUPPORTED",
+    "MISSING_HAS_QUOTE",
+]
+
+
+class AnalyzeRequest(BaseModel):
+    """Inbound client request payload for brief analysis."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    text: str = Field(..., min_length=1, description="Raw client request text (max 8,000 chars).")
+
+    @field_validator("text")
+    @classmethod
+    def validate_non_whitespace(cls, value: str) -> str:
+        if not value.strip():
+            raise ValueError("Client request text must not be empty or whitespace-only.")
+        return value
+
+
+class ProposedItem(BaseModel):
+    """Candidate item proposed by the LLM extractor before deterministic validation."""
+
+    id: str
+    label: Label
+    category: str
+    text: str
+    quote: str | None = None
+    reason: str = ""
+    detail_keys: list[str] = Field(default_factory=list)
+
+
+class ValidationResult(BaseModel):
+    """Deterministic validation outcome for a single proposed item."""
+
+    item_id: str
+    valid: bool
+    error_codes: list[ErrorCode] = Field(default_factory=list)
+    start_offset: int | None = None
+    end_offset: int | None = None
+    enforced_label: Label
+    reason: str = ""
+
+
+class BriefItem(BaseModel):
+    """Verified item returned to the frontend."""
+
+    id: str
+    label: Label
+    category: str
+    text: str
+    quote: str | None = None
+    start_offset: int | None = None
+    end_offset: int | None = None
+    reason: str = ""
+    detail_keys: list[str] = Field(default_factory=list)
+    downgraded: bool = False
+    reply_quote: str | None = None
+
+
+class RejectedClaim(BaseModel):
+    """Claim proposed by the LLM that failed deterministic or checker verification."""
+
+    id: str
+    category: str
+    text: str
+    quote: str | None = None
+    error_codes: list[str] = Field(default_factory=list)
+    reason: str
+    retry_attempts: int = 0
+
+
+class QuestionItem(BaseModel):
+    """Prioritized clarification question linked to an open item."""
+
+    id: str
+    priority: Priority
+    status: QuestionStatus = "open"
+    text: str
+    linked_item_id: str | None = None
+    source_quote: str | None = None
+    why: str | None = None
+
+
+class BriefField(BaseModel):
+    """Editable project brief field defaulting to 'To be confirmed'."""
+
+    key: str
+    label: str
+    value: str = "To be confirmed"
+    confirmed: bool = False
+    linked_item_ids: list[str] = Field(default_factory=list)
+    quotes: list[str] = Field(default_factory=list)
+
+
+class ChecklistItem(BaseModel):
+    """Deliverables / taxonomy checklist entry."""
+
+    id: str
+    key: str
+    label: str
+    category: str
+    status: ChecklistStatus
+    checked: bool = False
+    text: str
+    quote: str | None = None
+    linked_item_id: str | None = None
+
+
+class ContradictionFlag(BaseModel):
+    """Deterministic contradiction detected across verified items."""
+
+    id: str
+    type: str
+    description: str
+    item_ids: list[str] = Field(default_factory=list)
+    quotes: list[str] = Field(default_factory=list)
+
+
+class Metrics(BaseModel):
+    """Deterministic verification confidence and brief readiness metrics."""
+
+    confidence_score: float
+    verified_quotes: int
+    total_proposed_quotes: int
+    readiness_score: int
+    confirmed_items: int
+    total_items: int
+    rejected_count: int = 0
+    retry_rounds: int = 0
+    contradiction_count: int = 0
+
+
+class PipelineTelemetry(BaseModel):
+    """Privacy-safe structured execution telemetry (never contains raw client text)."""
+
+    request_id: str
+    step_latencies_ms: dict[str, float] = Field(default_factory=dict)
+    token_usage: dict[str, int] = Field(default_factory=dict)
+    retry_rounds: int = 0
+    stopped_reason: str = "all_passed"
+    error_codes: list[str] = Field(default_factory=list)
+
+
+class AnalyzeResponse(BaseModel):
+    """Full response returned by POST /api/analyze."""
+
+    items: list[BriefItem]
+    rejected_claims: list[RejectedClaim]
+    questions: list[QuestionItem]
+    brief_fields: dict[str, BriefField]
+    checklist: list[ChecklistItem]
+    contradictions: list[ContradictionFlag] = Field(default_factory=list)
+    metrics: Metrics
+
+
+class MergeReplyRequest(BaseModel):
+    """Inbound payload for verifying a follow-up client reply against open items."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    items: list[BriefItem]
+    reply: str = Field(..., min_length=1, description="Client reply text (max 8,000 chars).")
+
+    @field_validator("reply")
+    @classmethod
+    def validate_non_whitespace(cls, value: str) -> str:
+        if not value.strip():
+            raise ValueError("Client reply text must not be empty or whitespace-only.")
+        return value
+
+
+class ReplySentence(BaseModel):
+    """Exact sentence extracted from the sanitised client reply."""
+
+    text: str
+    start_offset: int
+    end_offset: int
+
+
+class ProposedUpdate(BaseModel):
+    """Verified update proposal awaiting explicit user acceptance."""
+
+    item_id: str
+    category: str
+    current_label: Label
+    proposed_label: Label
+    current_text: str
+    proposed_text: str
+    reply_quote: str
+    start_offset: int
+    end_offset: int
+    verified: bool = True
+    reason: str
+
+
+class MergeReplyResponse(BaseModel):
+    """Response returned by POST /api/merge-reply without mutating input items."""
+
+    sentences: list[ReplySentence]
+    proposed_updates: list[ProposedUpdate]
+    rejected_updates: list[RejectedClaim] = Field(default_factory=list)
+    items: list[BriefItem]
+
+
+class HealthResponse(BaseModel):
+    """Service health and active model configuration."""
+
+    status: str
+    mock_llm: bool
+    provider: str
+    extractor_model: str
+    checker_model: str
+    max_retry_rounds: int
+    version: str = "0.1.0"

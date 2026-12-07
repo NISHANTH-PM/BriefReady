@@ -1,0 +1,53 @@
+{
+  "version": "1.0",
+  "subjective_terms": [
+    "modern",
+    "fast",
+    "premium",
+    "clean",
+    "simple",
+    "user-friendly",
+    "nice",
+    "professional",
+    "sleek",
+    "minimal",
+    "intuitive",
+    "beautiful",
+    "seamless",
+    "robust",
+    "scalable",
+    "high-quality",
+    "best-in-class",
+    "cutting-edge",
+    "lightweight",
+    "polished",
+    "attractive",
+    "responsive",
+    "affordable",
+    "reasonable",
+    "flexible",
+    "basic",
+    "easy"
+  ],
+  "timeline_terms": [
+    "soon",
+    "asap",
+    "quickly",
+    "quick",
+    "urgent",
+    "immediately",
+    "shortly",
+    "eventually"
+  ],
+  "relative_date_patterns": [
+    "\\b(?:next|this|coming)\\s+(?:Mon|Tues|Wednes|Thurs|Fri|Satur|Sun)day\\b",
+    "\\btomorrow\\b",
+    "\\btoday\\b",
+    "\\bnext\\s+(?:week|month|quarter|year)\\b",
+    "\\bthis\\s+(?:week|month|quarter)\\b",
+    "\\bin\\s+(?:a\\s+few|a\\s+couple(?:\\s+of)?|\\d+)\\s+(?:days?|weeks?|months?)\\b",
+    "\\bend\\s+of\\s+(?:the\\s+)?(?:week|month|quarter|year)\\b",
+    "\\bearly\\s+next\\s+(?:week|month)\\b",
+    "\\bmid[-\\s]?next\\s+(?:week|month)\\b"
+  ]
+}
