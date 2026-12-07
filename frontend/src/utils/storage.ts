@@ -1,11 +1,13 @@
-import type { BriefItem, VerificationSummary } from '../types/brief';
+import type { BriefItem, ContradictionItem, VerificationSummary } from '../types/brief';
 
-const STORAGE_KEY = 'briefready_verifier_draft_v1';
+const STORAGE_KEY = 'briefready_verifier_draft_v2';
 
 export interface PersistedDraft {
   sourceText: string;
   items: BriefItem[];
   verification: VerificationSummary | null;
+  contradictions?: ContradictionItem[];
+  extractorMode?: 'backend-api' | 'mock-sample' | 'heuristic';
   updatedAt: number;
 }
 

@@ -1,5 +1,6 @@
 import type {
   BriefItem,
+  BriefMetrics,
   CaughtHallucination,
   QuoteMatchRange,
   VerificationSummary,
@@ -155,5 +156,39 @@ export function verifyBriefItems(
       hallucinationsCaught,
       caughtItems,
     },
+  };
+}
+
+/**
+ * Computes deterministic Confidence and Readiness metrics matching the backend formulas.
+ */
+export function computeBriefMetrics(
+  items: BriefItem[],
+  verification: VerificationSummary | null
+): BriefMetrics {
+  const verifiedQuotes =
+    verification?.verifiedQuotesCount ??
+    items.filter((i) => i.status !== 'missing' && Boolean(i.source_quote)).length;
+  const totalProposedQuotes =
+    verification?.totalQuotesChecked ??
+    verifiedQuotes + (verification?.hallucinationsCaught ?? 0);
+
+  const confidenceScore =
+    totalProposedQuotes > 0
+      ? Math.round((verifiedQuotes / totalProposedQuotes) * 1000) / 10
+      : 0;
+
+  const confirmedItems = items.filter((i) => i.status === 'confirmed').length;
+  const totalItems = items.length;
+  const readinessScore =
+    totalItems > 0 ? Math.round((confirmedItems / totalItems) * 100) : 0;
+
+  return {
+    confidenceScore,
+    verifiedQuotes,
+    totalProposedQuotes,
+    readinessScore,
+    confirmedItems,
+    totalItems,
   };
 }
