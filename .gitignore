@@ -1,9 +1,11 @@
 BriefReady_Round1_Submission.docx
 BriefReady_Round1_Submission.pdf
 BriefReady_Problem_Statement.docx.pdf
+node_modules/
+dist/
+*.tsbuildinfo
 
 # Secrets & environment
-.env
 *.env
 !.env.example
 
