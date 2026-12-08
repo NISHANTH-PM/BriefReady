@@ -208,6 +208,10 @@
         border-color: var(--line-2);
         background: var(--surface-2);
       }
+      .btn:disabled {
+        cursor: not-allowed;
+        opacity: 0.55;
+      }
       .btn:active {
         transform: translateY(1px);
       }
@@ -1189,6 +1193,12 @@
         margin: 0;
         font-size: 12.5px;
       }
+      .compose-head-actions {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 6px;
+      }
       .compose textarea {
         width: 100%;
         min-height: 180px;
@@ -1463,7 +1473,10 @@
     </footer> -->
     <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
-    <script>
+    <script type="module">
+      import { assignUniqueItemIds, buildQuestionMessage } from "./questionUtils.js";
+      import { buildEmailShareUrl, buildWhatsAppShareUrl } from "./shareLinks.js";
+
       "use strict";
 
       const SAMPLE = `Hi team,
@@ -1879,7 +1892,7 @@ Operations Lead, Roast & Co.`;
       function analyze() {
         state.items = [];
         state.rejected = [];
-        const raw = extract(state.text);
+        const raw = assignUniqueItemIds(extract(state.text));
         raw.forEach((item) => {
           if (item.label !== "M") {
             const pos = findQuote(state.text, item.quote);
@@ -2594,12 +2607,33 @@ Operations Lead, Roast & Co.`;
       function updateMessage() {
         const textarea = $("#msg");
         if (!textarea) return;
-        const checked = state.questions.filter((question) => state.questionChecks[question.id] !== false);
-        const list = checked.map((question, index) => `${index + 1}. ${question.text}`).join("\n");
-        textarea.value =
-          state.tone === "Email"
-            ? `Subject: A few questions before we start\n\nHi,\n\nThanks for the details. To build the right thing, could you confirm:\n\n${list}\n\nThanks,\n[Your name]`
-            : `Hi, a few quick questions:\n${list}\n\nThanks!`;
+        textarea.value = buildQuestionMessage(state.questions, state.questionChecks, state.tone);
+        updateShareButtonState();
+      }
+
+      function updateShareButtonState() {
+        const textarea = $("#msg");
+        const disabled = !textarea || textarea.value.trim().length === 0;
+        ["#shareWhatsAppBtn", "#shareEmailBtn"].forEach((selector) => {
+          const button = $(selector);
+          if (button) button.disabled = disabled;
+        });
+      }
+
+      function shareWhatsAppMessage() {
+        const textarea = $("#msg");
+        if (!textarea) return;
+        const url = buildWhatsAppShareUrl(textarea.value);
+        if (!url) return;
+        window.open(url, "_blank", "noopener,noreferrer");
+      }
+
+      function shareEmailMessage() {
+        const textarea = $("#msg");
+        if (!textarea) return;
+        const url = buildEmailShareUrl(textarea.value);
+        if (!url) return;
+        window.location.href = url;
       }
 
       function renderProposal(proposal) {
@@ -2714,6 +2748,7 @@ Operations Lead, Roast & Co.`;
         const compose = el("div", "compose");
         const composeHead = el("div", "compose-head");
         composeHead.append(el("h4", "", "Message preview"));
+        const composeHeadActions = el("div", "compose-head-actions");
         const copyBtn = el("button", "btn small primary", "Copy message");
         copyBtn.type = "button";
         copyBtn.prepend(icon("copy", 12));
@@ -2721,11 +2756,23 @@ Operations Lead, Roast & Co.`;
           const textarea = $("#msg");
           if (textarea) copyText(textarea.value, "Message copied");
         });
-        composeHead.append(copyBtn);
+        const shareWhatsAppBtn = el("button", "btn small", "WhatsApp");
+        shareWhatsAppBtn.id = "shareWhatsAppBtn";
+        shareWhatsAppBtn.type = "button";
+        shareWhatsAppBtn.setAttribute("aria-label", "Share client message on WhatsApp");
+        shareWhatsAppBtn.addEventListener("click", shareWhatsAppMessage);
+        const shareEmailBtn = el("button", "btn small", "Email");
+        shareEmailBtn.id = "shareEmailBtn";
+        shareEmailBtn.type = "button";
+        shareEmailBtn.setAttribute("aria-label", "Share client message by email");
+        shareEmailBtn.addEventListener("click", shareEmailMessage);
+        composeHeadActions.append(copyBtn, shareWhatsAppBtn, shareEmailBtn);
+        composeHead.append(composeHeadActions);
         compose.append(composeHead);
         const textarea = el("textarea");
         textarea.id = "msg";
         textarea.setAttribute("aria-label", "Client message, editable");
+        textarea.addEventListener("input", updateShareButtonState);
         compose.append(textarea);
         compose.append(el("p", "stat-note", "Edit the message before copying. Changing a question or the tone rebuilds it."));
         pane.append(compose);
