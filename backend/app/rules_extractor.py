@@ -37,6 +37,13 @@ _NAMED_PAGE_RX = re.compile(
     re.IGNORECASE,
 )
 
+_PAGE_LIST_ITEM_RX = re.compile(
+    r"^(?:the\s+)?(?:home|landing|login|sign[- ]?in|sales|about(?:\s+us)?|"
+    r"contact(?:\s+us)?|pricing|faq|menu|shop|blog|gallery|checkout|product|"
+    r"services|team|careers)(?:\s+(?:page|screen))?$",
+    re.IGNORECASE,
+)
+
 _DELIVERABLE_RX = re.compile(
     r"\b(?:website|web\s*site|web\s+app|mobile\s+app|android\s+app|ios\s+app|poster|flyer|logo|video|event)\b",
     re.IGNORECASE,
@@ -94,7 +101,7 @@ _ORDINAL_DEADLINE_RX = re.compile(
 
 _PLATFORM_RX = re.compile(
     r"\b(?:Shopify|WordPress|WooCommerce|React|Next\.?js|Wix|Webflow|Squarespace|"
-    r"Django|Flask|FastAPI|Flutter|iOS|Android|Stripe|YouTube|Instagram|Reels)\b",
+    r"Django|Flask|FastAPI|Flutter|iOS|Android|Stripe|Razorpay|YouTube|Instagram|Reels)\b",
     re.IGNORECASE,
 )
 
@@ -110,6 +117,32 @@ _CLIENT_PROVIDES_RX = re.compile(
     r"\b(?:(?:our\s+)?internal\s+designer\s+will\s+supply\s+[^.,;\n]+|"
     r"(?:we|I|client|our\s+\w+(?:\s+\w+)?)(?:'ll|\u2019ll|\s+will)\s+"
     r"(?:send|provide|supply|share|write|handle)\s+[^.,;\n]+)",
+    re.IGNORECASE,
+)
+
+_CONTENT_PROVIDER_ROLE_RX = re.compile(
+    r"^(?:an?\s+|our\s+)?(?:internal\s+designer|content\s+writer|copywriter|"
+    r"writer|editor|content\s+team|marketing\s+team|in[- ]house\s+team|client)$",
+    re.IGNORECASE,
+)
+
+_CONTENT_MATERIAL_RX = re.compile(
+    r"\b(?:content|copy|text|photos?|images?|assets?|source\s+files?|"
+    r"product\s+descriptions?|brand\s+materials?)\b",
+    re.IGNORECASE,
+)
+
+_APPROVER_ROLE_LIST_RX = re.compile(
+    r"^(?:(?:an?\s+|our\s+)?(?:internal\s+designer|designer|tech\s+lead|"
+    r"project\s+manager|founder|client|owner|team\s+lead))(?:\s*(?:,|and|&)\s*"
+    r"(?:an?\s+|our\s+)?(?:internal\s+designer|designer|tech\s+lead|"
+    r"project\s+manager|founder|client|owner|team\s+lead))+$",
+    re.IGNORECASE,
+)
+
+_PAYER_SIGNAL_RX = re.compile(
+    r"\b(?:paid\s+by|pay(?:s|ing)?\s+(?:for|the)|we\s+cover|client\s+covers|"
+    r"our\s+budget\s+covers)\b",
     re.IGNORECASE,
 )
 
@@ -133,7 +166,7 @@ _PLATFORM_CHOICE_RX = re.compile(
 
 _PLATFORM_NAME_RX = re.compile(
     r"\b(?:Shopify|WordPress|WooCommerce|React|Next\.?js|Wix|Webflow|Squarespace|Django|"
-    r"Flask|FastAPI|Flutter|iOS|Android|Stripe|YouTube|Instagram(?:\s+Reels)?|Recharge|Skio|"
+    r"Flask|FastAPI|Flutter|iOS|Android|Stripe|Razorpay|YouTube|Instagram(?:\s+Reels)?|Recharge|Skio|"
     r"plugin|tool)\b",
     re.IGNORECASE,
 )
@@ -217,6 +250,19 @@ def _budget_answer_has_amount(reply_sentence: str) -> bool:
     return False
 
 
+def _has_page_answer(reply_sentence: str) -> bool:
+    """Recognize explicit page names, including short comma/and-separated lists."""
+    if _NAMED_PAGE_RX.search(reply_sentence):
+        return True
+    parts = [
+        part.strip(" \t.,;:!?-\"'")
+        for part in re.split(r"\s*(?:,|;|\band\b)\s*", reply_sentence, flags=re.IGNORECASE)
+    ]
+    if len(parts) == 1:
+        return bool(_PAGE_LIST_ITEM_RX.fullmatch(parts[0]))
+    return len(parts) > 1 and all(_PAGE_LIST_ITEM_RX.fullmatch(part) for part in parts)
+
+
 def _question_is_addressed(question: QuestionItem, reply_sentence: str) -> bool:
     """Return true only when reply text contains a conservative answer cue for this question."""
     question_text = question.text.lower()
@@ -227,7 +273,9 @@ def _question_is_addressed(question: QuestionItem, reply_sentence: str) -> bool:
     asks_audience = bool(
         re.search(
             r"\b(?:audience|target\s+market|customer\s+(?:group|segment)|user\s+(?:group|base)|"
-            r"demographic)\b|\bwho\b.{0,100}\b(?:reach|serve|use|for)\b",
+            r"demographic)\b|\bwho\b.{0,100}\b(?:reach|serve|use)\b|"
+            r"\bwho\s+(?:is|are)\b.{0,100}\bfor\b|"
+            r"\bwho\s+will\b.{0,60}\bbe\b.{0,100}\bfor\b",
             question_text,
         )
     )
@@ -258,7 +306,7 @@ def _question_is_addressed(question: QuestionItem, reply_sentence: str) -> bool:
 
     # A platform name in a fee sentence is not a choice of platform or technology stack.
     if re.search(
-        r"\b(?:platform|technology\s+stack|tech\s+stack|built\s+on|published)\b",
+        r"\b(?:platform|tool|technology\s+stack|tech\s+stack|built\s+on|published)\b",
         question_text,
     ):
         named_platform = _PLATFORM_NAME_RX.search(reply_sentence)
@@ -268,6 +316,20 @@ def _question_is_addressed(question: QuestionItem, reply_sentence: str) -> bool:
         return bool(
             named_platform
             and (bare_platform_answer or _PLATFORM_CHOICE_RX.search(reply_sentence))
+        )
+
+    asks_content_provider = bool(
+        re.search(r"\b(?:content|copy)\b", question_text)
+        and re.search(r"\b(?:who|provide|provider|supply|supplies)\b", question_text)
+    )
+    if asks_content_provider:
+        role_answer = reply_sentence.strip(" \t.,;:!?-\"'")
+        return bool(
+            _CONTENT_PROVIDER_ROLE_RX.fullmatch(role_answer)
+            or (
+                _CLIENT_PROVIDES_RX.search(reply_sentence)
+                and _CONTENT_MATERIAL_RX.search(reply_sentence)
+            )
         )
 
     # A calendar value must be tied to the event the question asks about.
@@ -336,18 +398,17 @@ def _question_is_addressed(question: QuestionItem, reply_sentence: str) -> bool:
     if re.search(r"\b(?:feature|features|functionality|user\s+flows?)\b", question_text):
         return bool(_FEATURE_RX.search(reply_sentence))
     if re.search(r"\b(?:pages?|screens?)\b", question_text):
-        return bool(
-            _NAMED_PAGE_RX.search(reply_sentence)
-            or re.search(
-                r"\b(?:home|about|contact|menu|shop|faq|pricing|blog|gallery|services|products?)\s+page\b",
-                reply_sentence,
-                re.IGNORECASE,
-            )
-        )
+        return _has_page_answer(reply_sentence)
     if re.search(r"\b(?:approv|sign[- ]?off|acceptance|finished|release-ready)\b", question_text):
         return bool(
             _DONE_RX.search(reply_sentence)
             or re.search(r"\b(?:approves|approved|sign[- ]?off|acceptance)\b", reply_sentence, re.IGNORECASE)
+            or (
+                re.search(r"\b(?:who|approv)\b", question_text)
+                and _APPROVER_ROLE_LIST_RX.fullmatch(
+                    reply_sentence.strip(" \t.,;:!?-\"'")
+                )
+            )
         )
 
     # Unknown question types have no safe deterministic answer contract. Leave them
@@ -727,18 +788,20 @@ def extract_reply_updates_with_rules(
 
         elif cat_lower in {"scope", "page", "pages"}:
             for s in sentence_texts:
-                if len(_NAMED_PAGE_RX.findall(s)) >= 1 or re.search(
-                    r"\b(?:home|about|contact|menu|shop|faq|pricing|blog|gallery|services|products?)\b",
-                    s,
-                    re.IGNORECASE,
-                ):
+                if _has_page_answer(s):
                     matched_sentence = s
                     break
 
         elif cat_lower in {"content", "client provides", "content owner"}:
             for s in sentence_texts:
-                if re.search(r"\b(?:write|writes|provide|provides|supply|supplies|send|sends|copy|photos|assets)\b", s, re.I):
+                if _CLIENT_PROVIDES_RX.search(s) and _CONTENT_MATERIAL_RX.search(s):
                     matched_sentence = s
+                    break
+                if _CONTENT_PROVIDER_ROLE_RX.fullmatch(
+                    s.strip(" \t.,;:!?-\"'")
+                ):
+                    matched_sentence = s
+                    proposed_label = "Unclear"
                     break
 
         elif cat_lower in {"platform", "tooling"}:
@@ -749,8 +812,18 @@ def extract_reply_updates_with_rules(
 
         elif cat_lower == "definition of done":
             for s in sentence_texts:
-                if _DONE_RX.search(s) or re.search(r"\b(?:approve[sd]?|sign[- ]?off|founder|lead|ready when|done when)\b", s, re.I):
+                if _DONE_RX.search(s) or re.search(
+                    r"\b(?:approves?|approved|sign[- ]?off|acceptance|ready when|done when)\b",
+                    s,
+                    re.I,
+                ):
                     matched_sentence = s
+                    break
+                if _APPROVER_ROLE_LIST_RX.fullmatch(
+                    s.strip(" \t.,;:!?-\"'")
+                ):
+                    matched_sentence = s
+                    proposed_label = "Unclear"
                     break
 
         elif cat_lower == "feature":
@@ -783,6 +856,13 @@ def extract_reply_updates_with_rules(
                 for question in questions or []
                 if question.status == "open" and question.linked_item_id == item.id
             ]
+            if (
+                cat_lower in {"platform", "tooling"}
+                and len(linked_questions) == 1
+                and re.search(r"\bwho\s+pays?\b", linked_questions[0].text, re.I)
+                and not _PAYER_SIGNAL_RX.search(matched_sentence)
+            ):
+                proposed_label = "Unclear"
             source_question_id = None
             if len(linked_questions) == 1 and _question_is_addressed(
                 linked_questions[0], matched_sentence
