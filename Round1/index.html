@@ -1903,11 +1903,13 @@ Operations Lead, Roast & Co.`;
             item.start = pos;
             item.end = pos + item.quote.length;
           }
-          const acceptedQuote = state.accepted[item.id];
-          if (acceptedQuote) {
-            item.label = "C";
-            item.replyQuote = acceptedQuote;
-            item.reason = "Confirmed by the client's reply.";
+          const acceptedReply = state.accepted[item.id];
+          if (acceptedReply) {
+            item.label = acceptedReply.label || "C";
+            item.replyQuote = acceptedReply.quote || acceptedReply;
+            item.reason = item.label === "C"
+              ? "Confirmed by the client's reply."
+              : "Accepted for review; still marked unclear.";
           }
           state.items.push(item);
         });
@@ -2032,67 +2034,129 @@ Operations Lead, Roast & Co.`;
         return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
       }
 
+      function cleanReplyAnswer(sentence) {
+        return sentence.replace(/^\s*\d+\s*[.)\]:-]\s*/, "").trim();
+      }
+
+      function isPageListAnswer(sentence) {
+        const parts = cleanReplyAnswer(sentence)
+          .split(/\s*(?:,|;|\band\b)\s*/i)
+          .map((part) => part.replace(/^(?:the\s+)?/i, "").replace(/\s+(?:page|screen)$/i, "").trim().toLowerCase());
+        const knownPages = new Set([
+          "home", "landing", "login", "sign in", "signin", "about", "about us",
+          "contact", "pricing", "faq", "menu", "shop", "blog", "gallery",
+          "checkout", "product", "services", "sales", "team", "careers"
+        ]);
+        return parts.length >= 2 && parts.every((part) => knownPages.has(part));
+      }
+
+      function isRoleListAnswer(sentence, allowSingle = false) {
+        const parts = cleanReplyAnswer(sentence)
+          .split(/\s*(?:,|;|\band\b|&)\s*/i)
+          .map((part) => part.replace(/^(?:an?\s+|our\s+)/i, "").trim().toLowerCase());
+        const roles = new Set([
+          "internal designer", "designer", "tech lead", "project manager",
+          "founder", "client", "owner", "team lead", "content writer",
+          "copywriter", "writer", "editor", "content team", "marketing team"
+        ]);
+        return (allowSingle ? parts.length >= 1 : parts.length >= 2) &&
+          parts.every((part) => roles.has(part));
+      }
+
+      function isNamedToolAnswer(sentence) {
+        return /\b(?:razorpay|stripe|recharge|skio|shopify|wordpress|woocommerce|paypal|cashfree)\b/i.test(
+          cleanReplyAnswer(sentence)
+        );
+      }
+
       function propose(replyText) {
         const sentences = splitSentences(replyText);
         const proposals = [];
+        const usedQuotes = new Set();
+
         state.items
           .filter((item) => item.label !== "C")
           .forEach((item) => {
             if (state.dismissed.has(item.id)) return;
             const vague = findVagueTerms(item.quote || "");
-            const timeWord = vague.find((entry) =>
-              /^(?:soon|asap|quickly|quick|urgent)$/i.test(entry.term)
-            );
-            let rx = null;
-            if (item.cat === "Date" || item.cat === "Deadline" || timeWord) rx = RX.date;
-            else if (item.cat === "Budget") rx = RX.money;
-            else if (item.cat === "Budget covers") rx = /\b(?:includ\w*|cover\w*|separate\w*|fees?|plans?)\b/i;
-            else if (item.cat === "Scope")
-              rx = /\b(?:home|about|contact|menu|shop|faq|pricing|blog|gallery|services|products?)\b.*\b(?:home|about|contact|menu|shop|faq|pricing|blog|gallery|services|products?)\b/i;
-            else if (item.cat === "Content") rx = /\b(?:write|writes|provide|provides|supply|supplies|send|sends|handle|handles)\b/i;
-            else if (item.cat === "Platform") rx = RX.plat;
-            else if (item.cat === "Tooling") rx = /\b(?:recharge|skio|app|plugin|tool)\b/i;
-            else if (item.cat === "Definition of done") rx = RX.done;
-            else if (item.cat === "Vague term") {
-              const term = vague.length ? vague[0].term : "";
-              rx = /^(?:fast|quick)$/i.test(term)
-                ? RX.speed
-                : new RegExp(`\\b${escapeRegExp(term || "zzzz")}\\b|\\b(?:means?|such as|for example)\\b`, "i");
-            }
-            if (!rx) return;
-            let sentence = null;
-            if (item.cat === "Vague term") {
-              const term = vague.length ? vague[0].term : "";
-              const timeWord = /^(?:soon|asap|quickly|quick|urgent)$/i.test(term);
-              if (term) {
-                const termRx = new RegExp(`\\b${escapeRegExp(term)}\\b`, "i");
-                sentence = sentences.find((entry) => termRx.test(entry));
+            const term = vague.length ? vague[0].term : "";
+            const timeWord = /^(?:soon|asap|quickly|quick|urgent)$/i.test(term);
+            let match = null;
+
+            for (const sentence of sentences) {
+              const answer = cleanReplyAnswer(sentence);
+              if (!answer || usedQuotes.has(sentence)) continue;
+              let proposedLabel = "Confirmed";
+              let relevant = false;
+
+              if (item.cat === "Date" || item.cat === "Deadline" || timeWord) {
+                relevant = RX.date.test(answer) || (timeWord && RX.rel.test(answer));
+              } else if (item.cat === "Scope") {
+                relevant = isPageListAnswer(answer) ||
+                  (/\b(?:pages?|screens?)\b/i.test(answer) && /\b(?:include|contain|are|will be)\b/i.test(answer));
+              } else if (item.cat === "Content") {
+                if (isRoleListAnswer(answer, true) &&
+                    /\b(?:internal designer|content writer|copywriter|writer|editor|content team|marketing team)\b/i.test(answer)) {
+                  relevant = true;
+                  proposedLabel = "Unclear";
+                } else if (/\b(?:provide|suppl(?:y|ies)|send|write|handle)\b/i.test(answer) &&
+                           /\b(?:content|copy|text|photos?|images?|assets?|product descriptions?)\b/i.test(answer)) {
+                  relevant = true;
+                }
+              } else if (item.cat === "Budget") {
+                relevant = RX.money.test(answer);
+              } else if (item.cat === "Budget covers") {
+                relevant = /\b(?:tool|plan|app|subscription)\b/i.test(answer) &&
+                  /\b(?:includ\w*|cover\w*|separate\w*|fees?|paid|pay)\b/i.test(answer);
+              } else if (item.cat === "Platform") {
+                relevant = RX.plat.test(answer);
+              } else if (item.cat === "Tooling") {
+                relevant = isNamedToolAnswer(answer);
+                if (relevant && !/\b(?:paid by|pay(?:s|ing)?|client pays|we pay|included in)\b/i.test(answer)) {
+                  proposedLabel = "Unclear";
+                }
+              } else if (item.cat === "Definition of done") {
+                if (isRoleListAnswer(answer)) {
+                  relevant = true;
+                  proposedLabel = "Unclear";
+                } else if (RX.done.test(answer) &&
+                           /\b(?:approved by|sign[- ]?off by|ready when|done when|acceptance criteria)\b/i.test(answer)) {
+                  relevant = true;
+                }
+              } else if (item.cat === "Vague term") {
+                const termRx = term ? new RegExp("\\b" + escapeRegExp(term) + "\\b", "i") : null;
+                relevant = !!termRx && termRx.test(answer) &&
+                  /\b(?:means?|such as|for example|like|e\.g\.)\b/i.test(answer);
               }
-              if (!sentence && !timeWord) {
-                sentence = sentences.find((entry) => /\b(?:means?|such as|for example)\b/i.test(entry));
+
+              if (relevant) {
+                match = { sentence, proposedLabel };
+                break;
               }
-            } else if (item.cat === "Tooling") {
-              sentence = sentences.find((entry) => /\b(?:recharge|skio|plugin|tool)\b/i.test(entry));
-              if (!sentence) sentence = sentences.find((entry) => rx.test(entry));
-            } else {
-              sentence = sentences.find((entry) => rx.test(entry));
             }
-            if (!sentence || replyText.indexOf(sentence) < 0) return;
+
+            if (!match || replyText.indexOf(match.sentence) < 0) return;
+            usedQuotes.add(match.sentence);
             proposals.push({
               id: item.id,
               cat: item.cat,
               claim: item.claim,
-              replyQuote: sentence,
-              value: sentence
+              replyQuote: match.sentence,
+              value: cleanReplyAnswer(match.sentence),
+              proposedLabel: match.proposedLabel
             });
           });
         return proposals;
       }
 
       function acceptProposal(proposal) {
-        state.accepted[proposal.id] = proposal.replyQuote;
+        state.accepted[proposal.id] = {
+          quote: proposal.replyQuote,
+          label: proposal.proposedLabel === "Unclear" ? "U" : "C"
+        };
         state.changeLog.push(
-          `${proposal.cat}: \u201c${proposal.replyQuote}\u201d (client reply) settled \u201c${proposal.claim}\u201d`
+          proposal.cat + ': “' + proposal.replyQuote + '” (client reply) updated “' +
+          proposal.claim + '” as ' + (proposal.proposedLabel || "Confirmed")
         );
       }
 
@@ -2641,7 +2705,7 @@ Operations Lead, Roast & Co.`;
         if (!item) return el("div");
         const box = el("div", "proposal");
         const top = el("div", "prop-top");
-        top.append(icon("arrow", 11), el("span", "", `${LABELS[item.label].name} \u2192 Confirmed \u00b7 ${item.cat}`));
+        top.append(icon("arrow", 11), el("span", "", `${LABELS[item.label].name} → ${proposal.proposedLabel || "Confirmed"} · ${item.cat}`));
         box.append(top);
         box.append(el("p", "prop-claim", item.claim));
         box.append(el("p", "prop-after", `Proposed: ${proposal.value}`));
@@ -2649,7 +2713,7 @@ Operations Lead, Roast & Co.`;
         replyQuote.append(icon("reply", 11), el("span", "", `\u201c${proposal.replyQuote}\u201d`));
         box.append(replyQuote);
         const actions = el("div", "prop-actions");
-        const accept = el("button", "btn small primary", "Accept");
+        const accept = el("button", "btn small primary", proposal.proposedLabel === "Unclear" ? "Accept as unclear" : "Accept");
         accept.type = "button";
         accept.addEventListener("click", () => {
           acceptProposal(proposal);
