@@ -2,11 +2,10 @@
 
 from __future__ import annotations
 
-import json
 import re
 
 from app.llm_client import BaseLLMClient
-from app.rules_extractor import extract_reply_updates_with_rules
+from app.rules_extractor import _question_is_addressed, extract_reply_updates_with_rules
 from app.sanitiser import sanitise_input
 from app.schemas import (
     BriefItem,
@@ -53,29 +52,33 @@ def _source_question_id(
     return requested if requested and requested in linked_ids else None
 
 
+def _validated_source_question_id(
+    item_id: str,
+    raw_proposal: dict,
+    questions: list[QuestionItem],
+    reply_quote: str,
+) -> str | None:
+    """Accept suggested provenance only when one linked open question fits the quote."""
+    requested = _source_question_id(item_id, raw_proposal, questions)
+    if requested is None:
+        return None
+
+    addressed = [
+        question
+        for question in questions
+        if question.status == "open"
+        and question.linked_item_id == item_id
+        and _question_is_addressed(question, reply_quote)
+    ]
+    if len(addressed) != 1 or addressed[0].id != requested:
+        return None
+    return requested
+
+
 def _preserved_temporal_role(item: BriefItem) -> TemporalRole | None:
     """Keep only an explicitly valid role; never infer one from reply text."""
     role = item.temporal_role
     return role if role in TEMPORAL_ROLES else None
-
-
-def _reply_prompt_with_questions(wrapped_reply: str, questions: list[QuestionItem]) -> str:
-    open_questions = [
-        {
-            "id": question.id,
-            "linked_item_id": question.linked_item_id,
-            "priority": question.priority,
-        }
-        for question in questions
-        if question.status == "open"
-    ]
-    if not open_questions:
-        return wrapped_reply
-    context = (
-        "OPEN QUESTIONS (use source_question_id only from this list; otherwise use null):\n"
-        f"{json.dumps(open_questions, ensure_ascii=False)}\n\n"
-    )
-    return f"{context}{wrapped_reply}"
 
 
 def merge_client_reply(
@@ -110,13 +113,14 @@ def merge_client_reply(
     try:
         raw_proposals, _ = llm_client.extract_reply_updates(
             open_items=open_items,
-            wrapped_reply=_reply_prompt_with_questions(
-                sanitised.wrapped_prompt, question_snapshot
-            ),
+            wrapped_reply=sanitised.wrapped_prompt,
             sentences=sentences,
+            questions=question_snapshot,
         )
     except Exception:
-        raw_proposals = extract_reply_updates_with_rules(open_items, sentences)
+        raw_proposals = extract_reply_updates_with_rules(
+            open_items, sentences, question_snapshot
+        )
 
     items_by_id = {item.id: item for item in open_items}
     proposed_updates: list[ProposedUpdate] = []
@@ -199,8 +203,8 @@ def merge_client_reply(
                 start_offset=start_offset,
                 end_offset=end_offset,
                 temporal_role=validation.temporal_role,
-                source_question_id=_source_question_id(
-                    target_item.id, raw, question_snapshot
+                source_question_id=_validated_source_question_id(
+                    target_item.id, raw, question_snapshot, reply_quote
                 ),
                 verified=True,
                 reason=reason,

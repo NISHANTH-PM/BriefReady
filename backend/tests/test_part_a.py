@@ -46,7 +46,7 @@ def test_a1_llm_failure_falls_back_to_rules_with_meta_mode() -> None:
         def check_claim(self, quote: str, claim: str):
             raise RuntimeError("Simulated 429")
 
-        def extract_reply_updates(self, open_items, wrapped_reply, sentences):
+        def extract_reply_updates(self, open_items, wrapped_reply, sentences, questions=None):
             raise ValueError("Invalid JSON")
 
     text = "We need a 5-page Shopify site. Budget is $4,500. Launch October 18."

@@ -8,7 +8,7 @@ from app.schemas import BriefItem, QuestionItem
 
 
 class ExplicitReplyLLM(MockLLMClient):
-    def extract_reply_updates(self, open_items, wrapped_reply, sentences):
+    def extract_reply_updates(self, open_items, wrapped_reply, sentences, questions=None):
         return [
             {
                 "item_id": "m-deadline",

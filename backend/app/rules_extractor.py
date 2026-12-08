@@ -5,7 +5,7 @@ from __future__ import annotations
 import re
 from typing import Any
 
-from app.schemas import BriefItem, ProposedItem, ReplySentence
+from app.schemas import BriefItem, ProposedItem, QuestionItem, ReplySentence
 from app.validators import (
     DATE_FORMAT_TEMPLATE_RX,
     HARD_DATE_RX,
@@ -122,6 +122,237 @@ _DONE_RX = re.compile(
 )
 
 _SPEED_METRIC_RX = re.compile(r"\b\d+(?:\.\d+)?\s?(?:s|sec|secs|seconds|ms)\b", re.IGNORECASE)
+
+_PLATFORM_CHOICE_RX = re.compile(
+    r"\b(?:use|uses|using|choose|chooses|choosing|select|selects|selected|adopt|adopts|"
+    r"built\s+on|build\s+on|builds\s+on|building\s+on|run\s+on|runs\s+on|running\s+on|"
+    r"deploy\s+on|deployed\s+on|host\s+on|hosted\s+on|publish\s+on|published\s+on)\b"
+    r"|\b(?:platform|technology\s+stack|tech\s+stack)\s+(?:is|will\s+be|should\s+be)\b",
+    re.IGNORECASE,
+)
+
+_PLATFORM_NAME_RX = re.compile(
+    r"\b(?:Shopify|WordPress|WooCommerce|React|Next\.?js|Wix|Webflow|Squarespace|Django|"
+    r"Flask|FastAPI|Flutter|iOS|Android|Stripe|YouTube|Instagram(?:\s+Reels)?|Recharge|Skio|"
+    r"plugin|tool)\b",
+    re.IGNORECASE,
+)
+
+_FAST_VAGUE_TERMS = {"fast", "faster", "quick", "quickly", "soon", "speedy", "responsive"}
+_BUDGET_AMOUNT_PREFIX_RX = re.compile(
+    r"\b(?:(?:our|the|approved|estimated|project|total)\s+)?"
+    r"(?:budget(?:\s+(?:range|cap|amount))?|(?:project|total)\s+(?:cost|price)|"
+    r"cost|costs|price|prices|fee|fees|spend|spending|allocate|allocation|"
+    r"cap|range|amount|invest|investment)\b"
+    r"(?:\s+(?:is|of|at|would\s+be|around|about|approximately|approx\.?|roughly|"
+    r"up\s+to|capped\s+at|between)){0,5}[\s:=,-]*$",
+    re.IGNORECASE,
+)
+_BUDGET_AMOUNT_SUFFIX_RX = re.compile(
+    r"^\s+(?:project\s+)?budget(?:\s+(?:range|cap|amount))?\s*[.,!?;:]?\s*$",
+    re.IGNORECASE,
+)
+_NON_MONETARY_QUANTITY_UNIT_RX = re.compile(
+    r"^\s*(?:of\s+)?(?:pages?|screens?|revisions?|items?|products?|features?|users?|"
+    r"hours?|minutes?|days?|weeks?|months?|people|staff|designs?|logos?|sections?|"
+    r"flows?|rounds?|deliverables?|seats?|locations?)\b",
+    re.IGNORECASE,
+)
+_HISTORICAL_EVENT_RX = re.compile(
+    r"\b(?:previous|prior|past|earlier|former|old|last)\s+(?:\w+\s+){0,2}"
+    r"(?:launch|event|poster|video|cut|edit|logo|asset|file|beta|store)\b"
+    r"|\b(?:launch|event|poster|video|cut|edit|logo|asset|file|beta|store)\s+"
+    r"(?:was|were|happened|occurred|took\s+place|finished|ended)\b"
+    r"|\b(?:launched|occurred|happened|took\s+place)\b",
+    re.IGNORECASE,
+)
+_AUDIENCE_ANSWER_RX = re.compile(
+    r"\b(?:(?:our|the)\s+)?(?:target\s+)?(?:audience|market|customer\s+(?:group|segment)|"
+    r"user\s+(?:group|base)|demographic)\s+(?:is|are|will\s+be)\s+"
+    r"(?P<answer>[^.!?;]+)"
+    r"|\b(?:our\s+)?intended\s+customers?\s+(?:is|are|will\s+be)\s+"
+    r"(?P<answer_customers>[^.!?;]+)"
+    r"|\b(?:the\s+)?(?:product|app|service)\s+is\s+"
+    r"(?:designed|built|intended)\s+for\s+(?P<answer_design>[^.!?;]+)"
+    r"|\b(?:we|i|our\s+team|the\s+(?:product|app|service))\s+"
+    r"(?:want|plan|aim|intend)\s+to\s+(?:reach|serve|target)\s+"
+    r"(?P<answer_alt>[^.!?;]+)",
+    re.IGNORECASE,
+)
+_AUDIENCE_GROUP_RX = re.compile(
+    r"\b(?:customers?|clients?|users?|consumers?|shoppers?|buyers?|retailers?|"
+    r"wholesalers?|business(?:es)?|companies|enterprises?|startups?|organisations?|"
+    r"organizations?|stores?|shops?|teams?|professionals?|developers?|founders?|"
+    r"students?|teachers?|parents?|families|children|adults?|patients?|households?|"
+    r"men|women|people|creators?|designers?|agencies|nonprofits?)\b",
+    re.IGNORECASE,
+)
+_UNCERTAIN_AUDIENCE_RX = re.compile(
+    r"^(?:still\s+)?(?:unknown|undecided|unclear|not\s+decided|not\s+sure|tbd|"
+    r"maybe|perhaps|possibly|probably|likely)\b",
+    re.IGNORECASE,
+)
+
+
+def _budget_answer_has_amount(reply_sentence: str) -> bool:
+    """Require monetary context, rejecting nearby non-money counts such as page totals."""
+    stripped = reply_sentence.strip(" \t.,!?;:")
+    if _MONEY_RX.fullmatch(stripped):
+        return True
+
+    amount_spans = [match.span() for match in _MONEY_RX.finditer(reply_sentence)]
+    amount_spans.extend(
+        match.span()
+        for match in re.finditer(r"\b\d[\d,]*(?:\.\d+)?\b", reply_sentence)
+    )
+    for start, end in amount_spans:
+        following = reply_sentence[end : end + 32]
+        if _NON_MONETARY_QUANTITY_UNIT_RX.match(following):
+            continue
+        if _BUDGET_AMOUNT_SUFFIX_RX.fullmatch(following):
+            return True
+        preceding = reply_sentence[max(0, start - 72) : start]
+        if _BUDGET_AMOUNT_PREFIX_RX.search(preceding):
+            return True
+    return False
+
+
+def _question_is_addressed(question: QuestionItem, reply_sentence: str) -> bool:
+    """Return true only when reply text contains a conservative answer cue for this question."""
+    question_text = question.text.lower()
+    reply_text = reply_sentence.lower()
+
+    # Audience wording needs an audience answer cue; incidental words such as "target"
+    # cannot establish provenance (for example, in a target launch date).
+    asks_audience = bool(
+        re.search(
+            r"\b(?:audience|target\s+market|customer\s+(?:group|segment)|user\s+(?:group|base)|"
+            r"demographic)\b|\bwho\b.{0,100}\b(?:reach|serve|use|for)\b",
+            question_text,
+        )
+    )
+    if asks_audience:
+        answer = _AUDIENCE_ANSWER_RX.search(reply_sentence)
+        if not answer:
+            return False
+        answer_text = next(
+            (group for group in answer.groups() if group is not None), ""
+        ).strip()
+        # A grammatical construction alone is insufficient: its value must name
+        # a customer/user/business/demographic group, not a date, duration, goal,
+        # or other arbitrary phrase.
+        if (
+            not answer_text
+            or _UNCERTAIN_AUDIENCE_RX.search(answer_text)
+            or not _AUDIENCE_GROUP_RX.search(answer_text)
+        ):
+            return False
+        preceding = reply_sentence[: answer.start()]
+        if re.search(r"\b(?:maybe|perhaps|might|not\s+sure)\b[^.!?;]*$", preceding, re.I):
+            return False
+        return True
+
+    # Money is a direct answer to a budget question; fee mentions without an amount are not.
+    if re.search(r"\b(?:budget|cost|price|fee|cap|range|amount)\b", question_text):
+        return _budget_answer_has_amount(reply_sentence)
+
+    # A platform name in a fee sentence is not a choice of platform or technology stack.
+    if re.search(
+        r"\b(?:platform|technology\s+stack|tech\s+stack|built\s+on|published)\b",
+        question_text,
+    ):
+        named_platform = _PLATFORM_NAME_RX.search(reply_sentence)
+        bare_platform_answer = bool(
+            _PLATFORM_NAME_RX.fullmatch(reply_sentence.strip(" \t.,!?;:"))
+        )
+        return bool(
+            named_platform
+            and (bare_platform_answer or _PLATFORM_CHOICE_RX.search(reply_sentence))
+        )
+
+    # A calendar value must be tied to the event the question asks about.
+    if re.search(r"\b(?:when|date|deadline|calendar|launch|event|due|go\s+live)\b", question_text):
+        asks_future_event = bool(
+            re.search(
+                r"\b(?:next|upcoming|future|planned|target)\b",
+                question_text,
+            )
+        )
+        asks_historical_event = bool(
+            re.search(
+                r"\b(?:previous|prior|past|historical|earlier|former|old|last)\b",
+                question_text,
+            )
+            or (
+                not asks_future_event
+                and re.search(r"\b(?:was|did|occurred|happened)\b", question_text)
+            )
+        )
+        if _HISTORICAL_EVENT_RX.search(reply_sentence) and (
+            asks_future_event or not asks_historical_event
+        ):
+            return False
+        has_date = bool(
+            HARD_DATE_RX.search(reply_sentence)
+            or find_relative_dates(reply_sentence)
+            or any(term["is_timeline"] for term in find_vague_terms(reply_sentence))
+        )
+        if not has_date:
+            return False
+        date_match = HARD_DATE_RX.search(reply_sentence)
+        if date_match:
+            remainder = (
+                reply_sentence[: date_match.start()] + reply_sentence[date_match.end() :]
+            )
+            if not remainder.strip(" \t,.;:!?-"):
+                return True
+        event_terms = {
+            token
+            for token in ("launch", "event", "poster", "video", "cut", "edit", "logo", "asset", "file", "beta", "store")
+            if re.search(rf"\b{token}\b", question_text)
+        }
+        if event_terms:
+            return any(
+                re.search(rf"\b{re.escape(token)}\b", reply_text) for token in event_terms
+            )
+        return bool(
+            re.search(
+                r"\b(?:deadline|due|target|launch|go\s+live|deliver(?:y)?|finish|complete|by)\b",
+                reply_text,
+            )
+        )
+
+    # A vague-term question needs the term being clarified, except for explicit speed
+    # terms answered with a measurable speed metric.
+    quoted_term = re.search(r"[\"“”']([^\"“”']+)[\"“”']", question.text)
+    if quoted_term:
+        term = quoted_term.group(1).strip().lower()
+        if term and re.search(rf"\b{re.escape(term)}\b", reply_text):
+            return True
+        if term in _FAST_VAGUE_TERMS and _SPEED_METRIC_RX.search(reply_sentence):
+            return True
+        return False
+
+    if re.search(r"\b(?:feature|features|functionality|user\s+flows?)\b", question_text):
+        return bool(_FEATURE_RX.search(reply_sentence))
+    if re.search(r"\b(?:pages?|screens?)\b", question_text):
+        return bool(
+            _NAMED_PAGE_RX.search(reply_sentence)
+            or re.search(
+                r"\b(?:home|about|contact|menu|shop|faq|pricing|blog|gallery|services|products?)\s+page\b",
+                reply_sentence,
+                re.IGNORECASE,
+            )
+        )
+    if re.search(r"\b(?:approv|sign[- ]?off|acceptance|finished|release-ready)\b", question_text):
+        return bool(
+            _DONE_RX.search(reply_sentence)
+            or re.search(r"\b(?:approves|approved|sign[- ]?off|acceptance)\b", reply_sentence, re.IGNORECASE)
+        )
+
+    # Unknown question types have no safe deterministic answer contract. Leave them
+    # unprovenanced instead of treating a shared keyword as evidence of an answer.
+    return False
 
 
 def strip_injection_lines(raw_data: str) -> str:
@@ -460,6 +691,7 @@ def extract_claims_with_rules(
 def extract_reply_updates_with_rules(
     open_items: list[BriefItem],
     sentences: list[ReplySentence],
+    questions: list[QuestionItem] | None = None,
 ) -> list[dict[str, Any]]:
     """Deterministically propose updates to open items from reply sentences."""
     sentence_texts = [s.text for s in sentences]
@@ -487,7 +719,7 @@ def extract_reply_updates_with_rules(
 
         elif cat_lower in {"budget", "budget covers"}:
             for s in sentence_texts:
-                if _MONEY_RX.search(s) or re.search(r"\b(?:includ\w*|cover\w*|separate\w*|fees?|plans?)\b", s, re.I):
+                if _budget_answer_has_amount(s) or re.search(r"\b(?:includ\w*|cover\w*|separate\w*|fees?|plans?)\b", s, re.I):
                     matched_sentence = s
                     if find_vague_terms(s):
                         proposed_label = "Unclear"
@@ -546,13 +778,28 @@ def extract_reply_updates_with_rules(
                     break
 
         if matched_sentence:
+            linked_questions = [
+                question
+                for question in questions or []
+                if question.status == "open" and question.linked_item_id == item.id
+            ]
+            source_question_id = None
+            if len(linked_questions) == 1 and _question_is_addressed(
+                linked_questions[0], matched_sentence
+            ):
+                source_question_id = linked_questions[0].id
             proposals.append(
                 {
                     "item_id": item.id,
                     "proposed_label": proposed_label,
                     "proposed_text": matched_sentence,
                     "reply_quote": matched_sentence,
-                    "reason": "Client reply directly addresses this open point.",
+                    "source_question_id": source_question_id,
+                    "reason": (
+                        "Client reply directly addresses this linked question."
+                        if source_question_id
+                        else "The reply matched this item, but did not clearly answer one linked question."
+                    ),
                 }
             )
 

@@ -63,7 +63,7 @@ def test_api_analyze_falls_back_to_rules_without_500_on_llm_errors(exc_factory) 
         def check_claim(self, quote: str, claim: str):
             raise exc_factory()
 
-        def extract_reply_updates(self, open_items, wrapped_reply, sentences):
+        def extract_reply_updates(self, open_items, wrapped_reply, sentences, questions=None):
             raise exc_factory()
 
     rate_limiter.configure(30, 60)
@@ -279,7 +279,7 @@ def test_hinglish_llm_mode_supplements_with_rules_extractor() -> None:
         def check_claim(self, quote: str, claim: str):
             return True, 5
 
-        def extract_reply_updates(self, open_items, wrapped_reply, sentences):
+        def extract_reply_updates(self, open_items, wrapped_reply, sentences, questions=None):
             return [], 0
 
     from app.state_machine import run_verification_pipeline

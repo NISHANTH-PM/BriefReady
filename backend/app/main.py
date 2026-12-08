@@ -89,6 +89,11 @@ rate_limiter = InMemoryRateLimiter(
 )
 
 
+def enforce_rate_limit(request: Request) -> None:
+    """Function dependency keeps FastAPI's Request annotation resolvable."""
+    rate_limiter(request)
+
+
 def _log_structured_event(payload: dict[str, object]) -> None:
     """Emit structured JSON telemetry. Never logs raw client text, replies, or quotes."""
     logger.info(json.dumps(payload, separators=(",", ":")))
@@ -146,7 +151,7 @@ def health_check(llm_client: BaseLLMClient = Depends(get_active_llm_client)) -> 
     )
 
 
-@app.post("/api/analyze", response_model=AnalyzeResponse, dependencies=[Depends(rate_limiter)])
+@app.post("/api/analyze", response_model=AnalyzeResponse, dependencies=[Depends(enforce_rate_limit)])
 def analyze_request(
     payload: AnalyzeRequest,
     llm_client: BaseLLMClient = Depends(get_active_llm_client),
@@ -251,7 +256,7 @@ def analyze_request(
     )
 
 
-@app.post("/api/merge-reply", response_model=MergeReplyResponse, dependencies=[Depends(rate_limiter)])
+@app.post("/api/merge-reply", response_model=MergeReplyResponse, dependencies=[Depends(enforce_rate_limit)])
 def merge_reply_endpoint(
     payload: MergeReplyRequest,
     llm_client: BaseLLMClient = Depends(get_active_llm_client),
