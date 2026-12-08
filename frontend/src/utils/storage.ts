@@ -1,8 +1,11 @@
 import type {
   BackendMessages,
+  BriefChecklistItem,
+  BriefField,
   BriefGuidance,
   BriefItem,
   BriefMeta,
+  BriefQuestion,
   ContradictionItem,
   VerificationSummary,
 } from '../types/brief';
@@ -18,6 +21,10 @@ export interface PersistedDraft {
   messages?: BackendMessages;
   guidance?: BriefGuidance;
   meta?: BriefMeta;
+  questions?: BriefQuestion[];
+  briefFields?: Record<string, BriefField>;
+  checklist?: BriefChecklistItem[];
+  projectType?: string;
   extractorMode?: 'backend-api' | 'mock-sample' | 'heuristic';
   updatedAt: number;
 }

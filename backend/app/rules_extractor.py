@@ -6,7 +6,13 @@ import re
 from typing import Any
 
 from app.schemas import BriefItem, ProposedItem, ReplySentence
-from app.validators import HARD_DATE_RX, find_relative_dates, find_vague_terms
+from app.validators import (
+    DATE_FORMAT_TEMPLATE_RX,
+    HARD_DATE_RX,
+    find_relative_dates,
+    find_vague_terms,
+    infer_temporal_role,
+)
 
 _INJECTION_LINE_RX = re.compile(
     r"(?:ignore\s+(?:all\s+|any\s+|previous\s+)+instructions?|system\s+override|system\s+prompt|"
@@ -70,7 +76,14 @@ _DEADLINE_PHRASE_RX = re.compile(
     r"Jul(?:y)?|Aug(?:ust)?|Sep(?:tember)?|Oct(?:ober)?|Nov(?:ember)?|Dec(?:ember)?)\.?(?:,?\s+\d{4})?"
     r"|\d{4}-\d{2}-\d{2}"
     r"|\d{1,2}/\d{1,2}(?:/\d{2,4})?"
-    r")",
+    r")(?!\d)",
+    re.IGNORECASE,
+)
+
+_MONTH_YEAR_RX = re.compile(
+    r"\b(?:Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|Jun(?:e)?|"
+    r"Jul(?:y)?|Aug(?:ust)?|Sep(?:tember)?|Oct(?:ober)?|Nov(?:ember)?|Dec(?:ember)?)"
+    r"\.?(?:\s+of)?\s+\d{4}\b",
     re.IGNORECASE,
 )
 
@@ -121,6 +134,35 @@ def strip_injection_lines(raw_data: str) -> str:
     return "\n".join(safe_sentences)
 
 
+def _sentence_context(text: str, start: int, end: int) -> str:
+    """Return the sentence-like context around a matched date expression."""
+    left = 0
+    for idx in range(start - 1, -1, -1):
+        if text[idx] in ".!?\n":
+            left = idx + 1
+            break
+    right = len(text)
+    for idx in range(end, len(text)):
+        if text[idx] in ".!?\n":
+            right = idx + 1
+            break
+    return text[left:right]
+
+
+def _date_item_fields(scannable_text: str, match: Any, quote: str) -> tuple[str, str, list[str], str]:
+    """Map a date expression to category, text, detail keys, and temporal role."""
+    role = infer_temporal_role(_sentence_context(scannable_text, match.start(), match.end()), quote)
+    if role == "commitment":
+        return "Deadline", f"Target date: {quote}", ["deadline"], role
+    if role == "historical":
+        return "Historical date", f"Historical date: {quote}", [], role
+    if role == "format":
+        return "Date format", f"Date format: {quote}", [], role
+    if role == "reference":
+        return "Reference date", f"Reference date: {quote}", [], role
+    return "Date", f"Date: {quote}", [], role
+
+
 def extract_claims_with_rules(
     raw_data: str,
     simulate_hallucination: bool = False,
@@ -139,6 +181,7 @@ def extract_claims_with_rules(
         quote: str,
         reason: str,
         detail_keys: list[str],
+        temporal_role: str | None = None,
     ) -> None:
         nonlocal counter
         candidates.append(
@@ -152,6 +195,7 @@ def extract_claims_with_rules(
                     quote=quote,
                     reason=reason,
                     detail_keys=detail_keys,
+                    temporal_role=temporal_role,  # type: ignore[arg-type]
                 ),
             )
         )
@@ -258,26 +302,63 @@ def extract_claims_with_rules(
 
     for m in _DEADLINE_PHRASE_RX.finditer(scannable_text):
         q = m.group(0).strip()
+        category, text, detail_keys, role = _date_item_fields(scannable_text, m, q)
         add_item(
             m.start(),
             "Confirmed",
-            "Deadline",
-            f"Target date: {q}",
+            category,
+            text,
             q,
-            "Client provided a calendar date.",
-            ["deadline"],
+            f"Client provided a calendar date ({role}).",
+            detail_keys,
+            temporal_role=role,
+        )
+
+    for m in _MONTH_YEAR_RX.finditer(scannable_text):
+        if re.search(r"\d{1,2}(?:st|nd|rd|th)?\s*$", scannable_text[max(0, m.start() - 4) : m.start()]):
+            continue
+        q = m.group(0).strip()
+        role = infer_temporal_role(_sentence_context(scannable_text, m.start(), m.end()), q)
+        add_item(
+            m.start(),
+            "Unclear" if role == "commitment" else "Confirmed",
+            "Deadline" if role == "commitment" else (
+                "Historical date" if role == "historical" else (
+                    "Reference date" if role == "reference" else "Date"
+                )
+            ),
+            f"Date: {q}" if role != "historical" else f"Historical date: {q}",
+            q,
+            "Month/year date lacks an exact calendar day." if role == "commitment" else f"Client provided a date ({role}).",
+            ["deadline"] if role == "commitment" else [],
+            temporal_role=role,
+        )
+
+    for m in DATE_FORMAT_TEMPLATE_RX.finditer(scannable_text):
+        q = m.group(0).strip()
+        add_item(
+            m.start(),
+            "Confirmed",
+            "Date format",
+            f"Date format: {q}",
+            q,
+            "Client specified a date display format.",
+            [],
+            temporal_role="format",
         )
 
     for m in _ORDINAL_DEADLINE_RX.finditer(scannable_text):
         q = m.group(0).strip()
+        role = infer_temporal_role(_sentence_context(scannable_text, m.start(), m.end()), q)
         add_item(
             m.start(),
             "Unclear",
-            "Date",
+            "Deadline" if role == "commitment" else "Date",
             f'"{q}" is a relative ordinal date without a calendar month/year',
             q,
             "Relative ordinal date requires an exact calendar date.",
-            ["deadline"],
+            ["deadline"] if role == "commitment" else [],
+            temporal_role=role,
         )
 
     for m in _CLIENT_PROVIDES_RX.finditer(scannable_text):
@@ -307,14 +388,19 @@ def extract_claims_with_rules(
 
     for hit in find_relative_dates(scannable_text):
         q = hit["term"]
+        role = infer_temporal_role(
+            _sentence_context(scannable_text, hit["start"], hit["end"]),
+            q,
+        )
         add_item(
             hit["start"],
             "Unclear",
-            "Date",
+            "Deadline" if role == "commitment" else "Date",
             f'"{q}" is a relative date without a calendar date',
             q,
             "Relative date requires a calendar date.",
-            ["deadline"],
+            ["deadline"] if role == "commitment" else [],
+            temporal_role=role,
         )
 
     for hit in find_vague_terms(scannable_text):
@@ -323,8 +409,16 @@ def extract_claims_with_rules(
         after_snippet = scannable_text[hit["start"] : window_end]
         if q.lower() in {"fast", "quick"} and _SPEED_METRIC_RX.search(after_snippet):
             continue
-        category = "Deadline" if hit["is_timeline"] else "Vague term"
-        detail_keys = ["deadline"] if hit["is_timeline"] else ["design_style"]
+        role = None
+        if hit["is_timeline"]:
+            role = infer_temporal_role(
+                _sentence_context(scannable_text, hit["start"], hit["end"]),
+                q,
+            )
+            if role == "other":
+                role = "commitment"
+        category = "Deadline" if role == "commitment" else ("Date" if hit["is_timeline"] else "Vague term")
+        detail_keys = ["deadline"] if role == "commitment" else (["design_style"] if not hit["is_timeline"] else [])
         add_item(
             hit["start"],
             "Unclear",
@@ -333,6 +427,7 @@ def extract_claims_with_rules(
             q,
             "Vague or unquantified term needs concrete criteria.",
             detail_keys,
+            temporal_role=role,
         )
 
     deduped: list[ProposedItem] = []

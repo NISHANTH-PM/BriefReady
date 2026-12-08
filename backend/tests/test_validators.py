@@ -392,6 +392,7 @@ def test_reply_merger_verifies_sentences_and_does_not_mutate_items() -> None:
             start_offset=0,
             end_offset=12,
             detail_keys=["deadline"],
+            temporal_role="commitment",
         ),
         BriefItem(
             id="u-speed",

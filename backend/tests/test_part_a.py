@@ -59,7 +59,14 @@ def test_a1_llm_failure_falls_back_to_rules_with_meta_mode() -> None:
 
     # Reply merger also falls back cleanly instead of 500
     open_items = [
-        BriefItem(id="m-1", label="Missing", category="Deadline", text="No deadline", detail_keys=["deadline"])
+        BriefItem(
+            id="m-1",
+            label="Missing",
+            category="Deadline",
+            text="No deadline",
+            detail_keys=["deadline"],
+            temporal_role="commitment",
+        )
     ]
     merged = merge_client_reply(open_items, "Launch date is November 20.", FailingLLM())
     assert len(merged.proposed_updates) == 1

@@ -281,7 +281,13 @@ class OpenAICompatibleLLMClient(BaseLLMClient):
         instruction = (
             "Extract project requirements as a JSON array of objects with keys: "
             "id, label ('Confirmed'|'Unclear'|'Missing'), category, text, quote (verbatim substring "
-            "from <client_request_data> or null if Missing), reason, detail_keys.\n"
+            "from <client_request_data> or null if Missing), reason, detail_keys, temporal_role.\n"
+            "temporal_role applies ONLY to date/deadline/timeline items and must be one of "
+            "'commitment' (future delivery obligation/deadline), 'reference' (contextual or past "
+            "reference date such as when an order was placed), 'format' (date display/format "
+            "instruction), 'historical' (past event date), or 'other'. Set temporal_role=null for "
+            "non-date items. Only a commitment with an explicit calendar date in the verbatim quote "
+            "counts as deadline evidence; never invent or normalize dates.\n"
             f"{wrapped_prompt}"
         )
         raw, tokens = self._chat(
@@ -306,7 +312,9 @@ class OpenAICompatibleLLMClient(BaseLLMClient):
         ]
         instruction = (
             "Fix ONLY these failed items using exact verbatim quotes from <client_request_data>, "
-            "or downgrade to Unclear. Return a JSON array of the revised items ONLY.\n"
+            "or downgrade to Unclear. For date/deadline/timeline items, include temporal_role as "
+            "one of 'commitment', 'reference', 'format', 'historical', or 'other'; use null for "
+            "non-date items. Return a JSON array of the revised items ONLY.\n"
             f"Failed items: {json.dumps(failed_payload)}\n{wrapped_prompt}"
         )
         raw, tokens = self._chat(
@@ -343,7 +351,9 @@ class OpenAICompatibleLLMClient(BaseLLMClient):
         instruction = (
             "Given these open items and client reply sentences, return a JSON array of updates "
             "with keys: item_id, proposed_label ('Confirmed'|'Unclear'), proposed_text, "
-            "reply_quote (exact sentence from sentences), reason.\n"
+            "reply_quote (exact sentence from sentences), source_question_id (the exact id from "
+            "the OPEN QUESTIONS list that this reply answers for item_id, or null when no single "
+            "question is clearly answered), reason.\n"
             f"Open items: {json.dumps([i.model_dump() for i in open_items])}\n"
             f"Sentences: {json.dumps([s.model_dump() for s in sentences])}\n"
             f"{wrapped_reply}"

@@ -1,6 +1,6 @@
 import { analyzeViaBackendDetailed } from '../api/briefApi';
 import { SAMPLE_INPUTS } from '../data/samples';
-import type { BriefExtractionResult, BriefItem } from '../types/brief';
+import type { BriefExtractionResult, BriefItem, BriefQuestion } from '../types/brief';
 import { computeBriefMetrics, normalizeText, verifyBriefItems } from './verifier';
 
 export class ExtractionError extends Error {
@@ -582,6 +582,20 @@ function extractHeuristic(text: string): BriefItem[] {
   return items;
 }
 
+function buildOfflineQuestions(items: BriefItem[]): BriefQuestion[] {
+  return items
+    .filter((item) => item.status !== 'confirmed' && item.question)
+    .map((item) => ({
+      id: `q-${item.id}`,
+      priority: item.blocker_level === 'must-ask' ? 'must' : 'nice',
+      status: 'open',
+      text: item.question as string,
+      linked_item_id: item.id,
+      source_quote: item.source_quote || null,
+      why: null,
+    }));
+}
+
 /**
  * Synchronous real-time extractor for instant split-screen updates.
  * Runs the same deterministic `verifyBriefItems` referee with zero delay.
@@ -597,6 +611,7 @@ export function extractBriefSync(text: string): BriefExtractionResult {
         hallucinationsCaught: 0,
         caughtItems: [],
       },
+      questions: [],
       extractorMode: 'heuristic',
     };
   }
@@ -620,13 +635,17 @@ export function extractBriefSync(text: string): BriefExtractionResult {
     rawItems = extractHeuristic(trimmed);
   }
 
-  const { items, verification } = verifyBriefItems(trimmed, rawItems);
+  const neutralItems = rawItems.map((item) =>
+    item.category === 'Dates' ? { ...item, temporalRole: item.temporalRole ?? null } : item
+  );
+  const { items, verification } = verifyBriefItems(trimmed, neutralItems);
   const metrics = computeBriefMetrics(items, verification);
 
   return {
     items,
     verification,
     metrics,
+    questions: buildOfflineQuestions(items),
     extractorMode,
   };
 }

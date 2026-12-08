@@ -81,6 +81,7 @@ def _to_brief_item(
         end_offset=validation.end_offset if label != "Missing" else None,
         reason=reason,
         detail_keys=list(item.detail_keys),
+        temporal_role=validation.temporal_role,
         downgraded=downgraded,
         confidence=confidence,
     )
@@ -286,9 +287,9 @@ def run_verification_pipeline(
     # Safe degradation for any item still failing after bounded retries.
     rejected_claims: list[RejectedClaim] = []
     for item, validation, codes in failing:
-        # If the quote IS verbatim in the text and the only failure was VAGUE_TERM_CONFIRMED,
-        # safely degrade to Unclear for human review (never Confirmed).
-        if set(codes) == {"VAGUE_TERM_CONFIRMED"} and validation.start_offset is not None:
+        # Safe degradation is limited to quote-grounded ambiguity; never Confirmed.
+        degradable_codes = {"VAGUE_TERM_CONFIRMED", "MISSING_TEMPORAL_ROLE", "INVALID_TEMPORAL_ROLE"}
+        if set(codes).issubset(degradable_codes) and codes and validation.start_offset is not None:
             verified_items.append(
                 BriefItem(
                     id=item.id,
@@ -298,8 +299,9 @@ def run_verification_pipeline(
                     quote=item.quote,
                     start_offset=validation.start_offset,
                     end_offset=validation.end_offset,
-                    reason=validation.reason or "Vague or relative phrasing requires clarification.",
+                    reason=validation.reason or "Ambiguous temporal evidence requires clarification.",
                     detail_keys=list(item.detail_keys),
+                    temporal_role=validation.temporal_role,
                     downgraded=True,
                 )
             )

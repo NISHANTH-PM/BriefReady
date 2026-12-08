@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import re
 
 from app.llm_client import BaseLLMClient
@@ -12,10 +13,12 @@ from app.schemas import (
     MergeReplyResponse,
     ProposedItem,
     ProposedUpdate,
+    QuestionItem,
     RejectedClaim,
     ReplySentence,
+    TemporalRole,
 )
-from app.validators import compute_quote_offsets, validate_item
+from app.validators import TEMPORAL_ROLES, compute_quote_offsets, validate_item
 
 _SENTENCE_RX = re.compile(r"(?:[^.!?\n]|\.(?!\s|$))+[.!?]?")
 
@@ -35,14 +38,62 @@ def split_reply_sentences(clean_reply: str) -> list[ReplySentence]:
     return sentences
 
 
+def _source_question_id(
+    item_id: str,
+    raw_proposal: dict,
+    questions: list[QuestionItem],
+) -> str | None:
+    linked = [
+        question
+        for question in questions
+        if question.linked_item_id == item_id and question.status == "open"
+    ]
+    linked_ids = {question.id for question in linked}
+    requested = str(raw_proposal.get("source_question_id") or "").strip()
+    return requested if requested and requested in linked_ids else None
+
+
+def _preserved_temporal_role(item: BriefItem) -> TemporalRole | None:
+    """Keep only an explicitly valid role; never infer one from reply text."""
+    role = item.temporal_role
+    return role if role in TEMPORAL_ROLES else None
+
+
+def _reply_prompt_with_questions(wrapped_reply: str, questions: list[QuestionItem]) -> str:
+    open_questions = [
+        {
+            "id": question.id,
+            "linked_item_id": question.linked_item_id,
+            "priority": question.priority,
+        }
+        for question in questions
+        if question.status == "open"
+    ]
+    if not open_questions:
+        return wrapped_reply
+    context = (
+        "OPEN QUESTIONS (use source_question_id only from this list; otherwise use null):\n"
+        f"{json.dumps(open_questions, ensure_ascii=False)}\n\n"
+    )
+    return f"{context}{wrapped_reply}"
+
+
 def merge_client_reply(
     items: list[BriefItem],
     raw_reply: str,
     llm_client: BaseLLMClient,
+    questions: list[QuestionItem] | None = None,
 ) -> MergeReplyResponse:
     """Propose verified updates from a client reply without mutating input items."""
+    question_snapshot = questions or []
     # Deep-copy input items to guarantee zero state mutation until user explicitly accepts.
-    unchanged_items = [item.model_copy(deep=True) for item in items]
+    unchanged_items = [
+        item.model_copy(
+            deep=True,
+            update={"temporal_role": _preserved_temporal_role(item)},
+        )
+        for item in items
+    ]
     sanitised = sanitise_input(raw_reply)
     sentences = split_reply_sentences(sanitised.clean_text)
     sentence_texts = {s.text for s in sentences}
@@ -59,7 +110,9 @@ def merge_client_reply(
     try:
         raw_proposals, _ = llm_client.extract_reply_updates(
             open_items=open_items,
-            wrapped_reply=sanitised.wrapped_prompt,
+            wrapped_reply=_reply_prompt_with_questions(
+                sanitised.wrapped_prompt, question_snapshot
+            ),
             sentences=sentences,
         )
     except Exception:
@@ -108,6 +161,7 @@ def merge_client_reply(
             quote=reply_quote,
             reason=str(raw.get("reason") or ""),
             detail_keys=list(target_item.detail_keys),
+            temporal_role=_preserved_temporal_role(target_item),
         )
         validation = validate_item(candidate, sanitised.clean_text)
 
@@ -144,6 +198,10 @@ def merge_client_reply(
                 reply_quote=reply_quote,
                 start_offset=start_offset,
                 end_offset=end_offset,
+                temporal_role=validation.temporal_role,
+                source_question_id=_source_question_id(
+                    target_item.id, raw, question_snapshot
+                ),
                 verified=True,
                 reason=reason,
             )

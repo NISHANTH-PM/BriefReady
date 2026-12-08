@@ -1,11 +1,13 @@
 import React, { useEffect, useState } from 'react';
 import { ArrowRight, Check, Quote, Reply, ShieldCheck, X } from 'lucide-react';
 import { mergeClientReply } from '../api/briefApi';
-import type { BriefItem, ReplyUpdateProposal } from '../types/brief';
+import { findProposalQuestion, hasValidQuestionProvenance } from '../engine/temporal';
+import type { BriefItem, BriefQuestion, ReplyUpdateProposal } from '../types/brief';
 
 interface ReplyMergerModalProps {
   isOpen: boolean;
   items: BriefItem[];
+  questions: BriefQuestion[];
   onClose: () => void;
   onAcceptProposal: (proposal: ReplyUpdateProposal) => void;
 }
@@ -16,6 +18,7 @@ const SAMPLE_REPLY =
 export const ReplyMergerModal: React.FC<ReplyMergerModalProps> = ({
   isOpen,
   items,
+  questions,
   onClose,
   onAcceptProposal,
 }) => {
@@ -47,7 +50,7 @@ export const ReplyMergerModal: React.FC<ReplyMergerModalProps> = ({
     }
     setIsChecking(true);
     try {
-      const result = await mergeClientReply(items, replyText);
+      const result = await mergeClientReply(items, questions, replyText);
       setProposals(result.proposed_updates);
       setRejectedCount(result.rejected_count);
       setMode(result.mode);
@@ -61,6 +64,14 @@ export const ReplyMergerModal: React.FC<ReplyMergerModalProps> = ({
   };
 
   const handleAccept = (proposal: ReplyUpdateProposal) => {
+    if (!hasValidQuestionProvenance(proposal, questions)) {
+      setError(
+        proposal.source_question_id
+          ? 'This proposal does not match its source question and was not applied.'
+          : 'This proposal has no verified source question and needs manual review.'
+      );
+      return;
+    }
     onAcceptProposal(proposal);
     setAcceptedIds((prev) => new Set(prev).add(proposal.item_id));
   };
@@ -226,6 +237,7 @@ export const ReplyMergerModal: React.FC<ReplyMergerModalProps> = ({
                 <ul className="space-y-2.5">
                   {visibleProposals.map((proposal) => {
                     const isAccepted = acceptedIds.has(proposal.item_id);
+                    const sourceQuestion = findProposalQuestion(proposal, questions);
                     return (
                       <li
                         key={proposal.item_id}
@@ -308,6 +320,12 @@ export const ReplyMergerModal: React.FC<ReplyMergerModalProps> = ({
                           <Quote className="w-3 h-3 mt-0.5 shrink-0" aria-hidden />
                           <span>“{proposal.reply_quote}”</span>
                         </div>
+
+                        {sourceQuestion && (
+                          <p className="text-xs" style={{ color: 'var(--ink-secondary)' }}>
+                            Answered question: <strong>{sourceQuestion.text}</strong>
+                          </p>
+                        )}
                       </li>
                     );
                   })}

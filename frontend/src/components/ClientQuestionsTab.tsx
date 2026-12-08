@@ -1,10 +1,12 @@
 import React, { useMemo } from 'react';
 import { Check, Copy, Reply } from 'lucide-react';
-import type { BriefItem } from '../types/brief';
+import { buildClientQuestions } from '../engine/questions';
+import type { BriefItem, BriefQuestion } from '../types/brief';
 import { StatusBadge } from './StatusBadge';
 
 interface ClientQuestionsTabProps {
   items: BriefItem[];
+  questions?: BriefQuestion[];
   onCopyText: (text: string, key: string) => void;
   onOpenReplyMerger?: () => void;
   copiedKey: string | null;
@@ -12,26 +14,15 @@ interface ClientQuestionsTabProps {
 
 export const ClientQuestionsTab: React.FC<ClientQuestionsTabProps> = ({
   items,
+  questions: backendQuestions,
   onCopyText,
   onOpenReplyMerger,
   copiedKey,
 }) => {
-  const questions = useMemo(() => {
-    const unresolved = items.filter((i) => i.status === 'missing' || i.status === 'unclear');
-    return unresolved
-      .map((item) => ({
-        id: item.id,
-        category: item.category,
-        status: item.status,
-        blocker: item.blocker_level ?? (item.status === 'missing' ? 'must-ask' : 'nice-to-ask'),
-        text:
-          item.question ||
-          (item.status === 'missing'
-            ? `Could you confirm the details for "${item.category}"?`
-            : `Could you clarify what "${item.source_quote || item.value}" means for this project?`),
-      }))
-      .sort((a, b) => (a.blocker === 'must-ask' ? -1 : 1) - (b.blocker === 'must-ask' ? -1 : 1));
-  }, [items]);
+  const questions = useMemo(
+    () => buildClientQuestions(items, backendQuestions),
+    [items, backendQuestions]
+  );
 
   const mustAsk = questions.filter((q) => q.blocker === 'must-ask');
   const niceToAsk = questions.filter((q) => q.blocker === 'nice-to-ask');

@@ -2,6 +2,10 @@ export type BriefStatus = 'confirmed' | 'unclear' | 'missing';
 
 export type BackendLabel = 'Confirmed' | 'Unclear' | 'Missing';
 
+export type TemporalRole = 'commitment' | 'reference' | 'format' | 'historical' | 'other';
+
+export type QuestionStatus = 'open' | 'answered' | 'dismissed';
+
 export type BriefCategory =
   | 'Deliverables'
   | 'Features'
@@ -38,8 +42,41 @@ export interface BriefItem {
   checked?: boolean;
   /** Reply quote that settled this item */
   reply_quote?: string;
+  /** Temporal role for date-like items (commitment is the only deadline signal) */
+  temporalRole?: TemporalRole | null;
   /** Per-item confidence (0-1) from backend */
   confidence?: number;
+}
+
+export interface BriefQuestion {
+  id: string;
+  priority: 'must' | 'nice';
+  status: QuestionStatus;
+  text: string;
+  linked_item_id: string | null;
+  source_quote: string | null;
+  why?: string | null;
+}
+
+export interface BriefField {
+  key: string;
+  label: string;
+  value: string;
+  confirmed: boolean;
+  linked_item_ids: string[];
+  quotes: string[];
+}
+
+export interface BriefChecklistItem {
+  id: string;
+  key: string;
+  label: string;
+  category: string;
+  status: BriefStatus;
+  checked: boolean;
+  text: string;
+  quote: string | null;
+  linked_item_id: string | null;
 }
 
 export interface CaughtHallucination {
@@ -103,6 +140,10 @@ export interface BriefExtractionResult {
   messages?: BackendMessages;
   guidance?: BriefGuidance;
   meta?: BriefMeta;
+  questions?: BriefQuestion[];
+  briefFields?: Record<string, BriefField>;
+  checklist?: BriefChecklistItem[];
+  projectType?: string;
   extractorMode: 'backend-api' | 'mock-sample' | 'heuristic';
   fallbackNotice?: string;
 }
@@ -117,6 +158,8 @@ export interface ReplyUpdateProposal {
   reply_quote: string;
   start_offset: number;
   end_offset: number;
+  temporal_role?: TemporalRole | null;
+  source_question_id?: string | null;
   verified: boolean;
   reason: string;
 }
