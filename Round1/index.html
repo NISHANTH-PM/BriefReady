@@ -2077,7 +2077,7 @@ Operations Lead, Roast & Co.`;
         state.items
           .filter((item) => item.label !== "C")
           .forEach((item) => {
-            if (state.dismissed.has(item.id)) return;
+            if (state.dismissed.has(item.id) || state.accepted[item.id]) return;
             const vague = findVagueTerms(item.quote || "");
             const term = vague.length ? vague[0].term : "";
             const timeWord = /^(?:soon|asap|quickly|quick|urgent)$/i.test(term);
