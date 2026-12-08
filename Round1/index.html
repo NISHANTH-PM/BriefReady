@@ -1962,47 +1962,78 @@ Operations Lead, Roast & Co.`;
           .filter((item) => item.label !== "C")
           .map((item) => {
             if (item.label === "M") {
-              const [text, priority] = QM[item.cat] || [`Can you clarify: ${item.claim}?`, "nice"];
+              const [text, priority] = QM[item.cat] || ["Can you clarify: " + item.claim + "?", "nice"];
               const related = state.items.find(
                 (candidate) => candidate.label === "C" && (REL[item.cat] || []).includes(candidate.cat)
               );
               return {
-                id: `q-${item.id}`,
-                priority,
-                text,
+                id: "q-" + item.id, priority, text,
                 why: "Not stated in the message",
                 sourceItemId: related ? related.id : null,
                 sourceQuote: related ? related.quote : null
               };
             }
-            const vague = findVagueTerms(item.quote || "");
-            const relative = findRelativeDates(item.quote || "");
+
+            const quote = typeof item.quote === "string" ? item.quote.trim() : "";
+            const vague = findVagueTerms(quote);
+            const relative = findRelativeDates(quote);
             if (item.cat === "Date" || relative.length) {
               return {
-                id: `q-${item.id}`,
-                priority: "must",
-                text: `What calendar date is \u201c${item.quote}\u201d?`,
-                why: "Relative date",
-                sourceItemId: item.id,
-                sourceQuote: item.quote
+                id: "q-" + item.id, priority: "must",
+                text: quote ? "What calendar date is “" + (relative.length ? relative[0].term : quote) + "”?" : QM.Deadline[0],
+                why: "Relative date", sourceItemId: item.id, sourceQuote: quote || null
               };
             }
-            const term = vague.length ? vague[0].term : item.quote;
-            const isTime = /^(?:soon|asap|quickly|quick|urgent)$/i.test(term);
+
+            // Do not interpolate missing extractor fields into customer-facing questions.
+            if (!quote || /^(?:undefined|null)$/i.test(quote)) {
+              const [fallbackText, fallbackPriority] = QM[item.cat] ||
+                ["Can you clarify this requirement with a concrete example?", "nice"];
+              return {
+                id: "q-" + item.id, priority: fallbackPriority, text: fallbackText,
+                why: "The source message does not contain a verifiable phrase for this item",
+                sourceItemId: item.id, sourceQuote: null
+              };
+            }
+
+            if (item.cat === "Vague term") {
+              if (!vague.length) {
+                return {
+                  id: "q-" + item.id, priority: "nice",
+                  text: "Can you clarify this requirement with a concrete example?",
+                  why: "The extracted phrase is not a recognised vague term",
+                  sourceItemId: item.id, sourceQuote: quote
+                };
+              }
+              const term = vague[0].term;
+              const isTime = /^(?:soon|asap|quickly|quick|urgent)$/i.test(term);
+              return {
+                id: "q-" + item.id,
+                priority: isTime ? "must" : "nice",
+                text: isTime ? "By what date do you need this (“" + term + "”)?" : "What does “" + term + "” mean in concrete terms? Any examples?",
+                why: isTime ? "Timeline" : "Vague term",
+                sourceItemId: item.id, sourceQuote: quote
+              };
+            }
+
+            const [fallbackText, fallbackPriority] = QM[item.cat] ||
+              ["Can you clarify this requirement with a concrete example?", "nice"];
             return {
-              id: `q-${item.id}`,
-              priority: isTime ? "must" : "nice",
-              text: isTime
-                ? `By what date do you need this (\u201c${term}\u201d)?`
-                : `What does \u201c${term}\u201d mean in concrete terms? Any examples?`,
-              why: isTime ? "Timeline" : "Vague term",
-              sourceItemId: item.id,
-              sourceQuote: item.quote
+              id: "q-" + item.id, priority: fallbackPriority, text: fallbackText,
+              why: "Needs clarification", sourceItemId: item.id, sourceQuote: quote
             };
           });
-        return questions.sort((a, b) => (a.priority === "must" ? 0 : 1) - (b.priority === "must" ? 0 : 1));
-      }
 
+        const seen = new Set();
+        return questions.filter((question) => {
+          const key = question.text.trim().toLowerCase();
+          if (seen.has(key)) return false;
+          seen.add(key);
+          return true;
+        }).sort((a, b) =>
+          (a.priority === "must" ? 0 : 1) - (b.priority === "must" ? 0 : 1)
+        );
+      }
       function buildBrief() {
         return BRIEF_FIELDS.map((field) => {
           const confirmed = state.items.filter(
