@@ -3,11 +3,14 @@ import type {
   BackendLabel,
   BackendMessages,
   BriefCategory,
+  BriefChecklistItem,
   BriefExtractionResult,
+  BriefField,
   BriefGuidance,
   BriefItem,
   BriefMeta,
   BriefMetrics,
+  BriefQuestion,
   BriefStatus,
   CaughtHallucination,
   ContradictionItem,
@@ -25,6 +28,7 @@ interface BackendBriefItem {
   end_offset: number | null;
   reason?: string;
   detail_keys?: string[];
+  temporal_role?: ReplyUpdateProposal['temporal_role'];
   downgraded?: boolean;
   reply_quote?: string | null;
   confidence?: number;
@@ -39,24 +43,19 @@ interface BackendRejectedClaim {
   reason: string;
 }
 
-interface BackendQuestion {
-  id: string;
-  priority: 'must' | 'nice';
-  status: string;
-  text: string;
-  linked_item_id: string | null;
-  source_quote: string | null;
-  why?: string | null;
-}
+type BackendQuestion = BriefQuestion;
 
 interface BackendAnalyzeResponse {
   items: BackendBriefItem[];
   rejected_claims: BackendRejectedClaim[];
   questions: BackendQuestion[];
+  brief_fields?: Record<string, BriefField>;
+  checklist?: BriefChecklistItem[];
   contradictions?: ContradictionItem[];
   messages?: BackendMessages;
   guidance?: BriefGuidance;
   meta?: BriefMeta;
+  project_type?: string;
   metrics: {
     confidence_score: number;
     verified_quotes: number;
@@ -137,9 +136,96 @@ export function toBackendItems(items: BriefItem[]): BackendBriefItem[] {
     end_offset: item.end_offset ?? null,
     reason: '',
     detail_keys: item.detail_keys ?? [],
+    temporal_role: item.temporalRole ?? null,
     downgraded: Boolean(item.hallucination_caught),
     reply_quote: item.reply_quote ?? null,
   }));
+}
+
+export function mapBackendBriefItem(
+  raw: BackendBriefItem,
+  linkedQuestion?: BackendQuestion
+): BriefItem {
+  const status = mapLabelToStatus(raw.label);
+  const category = mapCategory(raw.category, status);
+
+  return {
+    id: raw.id,
+    category,
+    label: raw.category,
+    value: status === 'missing' ? 'To be confirmed' : raw.text,
+    status,
+    source_quote: raw.quote ?? '',
+    start_offset: raw.start_offset,
+    end_offset: raw.end_offset,
+    edited_by_user: false,
+    backend_category: raw.category,
+    detail_keys: raw.detail_keys ?? [],
+    temporalRole: raw.temporal_role ?? null,
+    hallucination_caught: Boolean(raw.downgraded),
+    blocker_level: linkedQuestion
+      ? linkedQuestion.priority === 'must'
+        ? 'must-ask'
+        : 'nice-to-ask'
+      : status === 'missing'
+      ? 'must-ask'
+      : 'nice-to-ask',
+    question: linkedQuestion?.text ?? (status === 'missing' ? raw.text : undefined),
+    checked: false,
+    confidence: typeof raw.confidence === 'number' ? raw.confidence : undefined,
+  };
+}
+
+export function mapBackendAnalyzeResponse(data: BackendAnalyzeResponse): BriefExtractionResult {
+  const questionByItem = new Map<string, BackendQuestion>();
+  for (const question of data.questions ?? []) {
+    if (question.linked_item_id && !questionByItem.has(question.linked_item_id)) {
+      questionByItem.set(question.linked_item_id, question);
+    }
+  }
+
+  const items: BriefItem[] = (data.items ?? []).map((raw) =>
+    mapBackendBriefItem(raw, questionByItem.get(raw.id))
+  );
+
+  const caughtItems: CaughtHallucination[] = (data.rejected_claims ?? []).map((rej) => ({
+    id: rej.id,
+    label: rej.text,
+    category: mapCategory(rej.category, 'missing'),
+    rejectedQuote: rej.quote ?? '(no source quote provided)',
+    errorCodes: rej.error_codes,
+  }));
+
+  const metrics: BriefMetrics = {
+    confidenceScore: data.metrics.confidence_score,
+    verifiedQuotes: data.metrics.verified_quotes,
+    totalProposedQuotes: data.metrics.total_proposed_quotes,
+    readinessScore: data.metrics.readiness_score,
+    confirmedItems: data.metrics.confirmed_items,
+    totalItems: data.metrics.total_items,
+    quoteVerificationRate: data.metrics.quote_verification_rate,
+    readinessBand: data.metrics.readiness_band,
+  };
+
+  return {
+    items,
+    verification: {
+      totalQuotesChecked: metrics.totalProposedQuotes,
+      verifiedQuotesCount: metrics.verifiedQuotes,
+      hallucinationsCaught: caughtItems.length,
+      caughtItems,
+    },
+    contradictions: data.contradictions ?? [],
+    metrics,
+    messages: data.messages,
+    guidance: data.guidance,
+    meta: data.meta,
+    questions: data.questions ?? [],
+    briefFields: data.brief_fields,
+    checklist: data.checklist,
+    projectType: data.project_type,
+    extractorMode: 'backend-api',
+  };
 }
 
 export interface BackendAnalyzeAttempt {
@@ -178,80 +264,7 @@ export async function analyzeViaBackendDetailed(
     }
 
     const data = (await response.json()) as BackendAnalyzeResponse;
-    const questionByItem = new Map<string, BackendQuestion>();
-    for (const q of data.questions ?? []) {
-      if (q.linked_item_id && !questionByItem.has(q.linked_item_id)) {
-        questionByItem.set(q.linked_item_id, q);
-      }
-    }
-
-    const items: BriefItem[] = (data.items ?? []).map((raw) => {
-      const status = mapLabelToStatus(raw.label);
-      const category = mapCategory(raw.category, status);
-      const linkedQ = questionByItem.get(raw.id);
-
-      return {
-        id: raw.id,
-        category,
-        label: raw.category,
-        value: status === 'missing' ? 'To be confirmed' : raw.text,
-        status,
-        source_quote: raw.quote ?? '',
-        start_offset: raw.start_offset,
-        end_offset: raw.end_offset,
-        edited_by_user: false,
-        backend_category: raw.category,
-        detail_keys: raw.detail_keys ?? [],
-        hallucination_caught: Boolean(raw.downgraded),
-        blocker_level: linkedQ
-          ? linkedQ.priority === 'must'
-            ? 'must-ask'
-            : 'nice-to-ask'
-          : status === 'missing'
-          ? 'must-ask'
-          : 'nice-to-ask',
-        question: linkedQ?.text ?? (status === 'missing' ? raw.text : undefined),
-        checked: false,
-        confidence: typeof raw.confidence === 'number' ? raw.confidence : undefined,
-      };
-    });
-
-    const caughtItems: CaughtHallucination[] = (data.rejected_claims ?? []).map((rej) => ({
-      id: rej.id,
-      label: rej.text,
-      category: mapCategory(rej.category, 'missing'),
-      rejectedQuote: rej.quote ?? '(no source quote provided)',
-      errorCodes: rej.error_codes,
-    }));
-
-    const metrics: BriefMetrics = {
-      confidenceScore: data.metrics.confidence_score,
-      verifiedQuotes: data.metrics.verified_quotes,
-      totalProposedQuotes: data.metrics.total_proposed_quotes,
-      readinessScore: data.metrics.readiness_score,
-      confirmedItems: data.metrics.confirmed_items,
-      totalItems: data.metrics.total_items,
-      quoteVerificationRate: data.metrics.quote_verification_rate,
-      readinessBand: data.metrics.readiness_band,
-    };
-
-    return {
-      result: {
-        items,
-        verification: {
-          totalQuotesChecked: metrics.totalProposedQuotes,
-          verifiedQuotesCount: metrics.verifiedQuotes,
-          hallucinationsCaught: caughtItems.length,
-          caughtItems,
-        },
-        contradictions: data.contradictions ?? [],
-        metrics,
-        messages: data.messages,
-        guidance: data.guidance,
-        meta: data.meta,
-        extractorMode: 'backend-api',
-      },
-    };
+    return { result: mapBackendAnalyzeResponse(data) };
   } catch (err) {
     const isAbort = err instanceof DOMException && err.name === 'AbortError';
     return {
@@ -293,7 +306,18 @@ const HARD_DATE_RX = /\b(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]
 const MONEY_RX = /(?:\$|₹|€|£)\s?\d[\d,]*|\b\d[\d,]*\s?(?:USD|INR|EUR|GBP|dollars)\b/i;
 const SPEED_RX = /\b\d+(?:\.\d+)?\s?(?:s|sec|secs|seconds|ms)\b/i;
 
-function mergeReplyOffline(items: BriefItem[], reply: string): MergeReplyResult {
+function questionIdForItem(questions: BriefQuestion[], itemId: string): string | null {
+  const linked = questions.filter(
+    (question) => question.linked_item_id === itemId && question.status === 'open'
+  );
+  return linked.length === 1 ? linked[0].id : null;
+}
+
+function mergeReplyOffline(
+  items: BriefItem[],
+  questions: BriefQuestion[],
+  reply: string
+): MergeReplyResult {
   const sentences = splitSentencesOffline(reply);
   const proposals: ReplyUpdateProposal[] = [];
 
@@ -337,6 +361,8 @@ function mergeReplyOffline(items: BriefItem[], reply: string): MergeReplyResult 
       reply_quote: matched.text,
       start_offset: matched.start,
       end_offset: matched.end,
+      temporal_role: item.temporalRole ?? null,
+      source_question_id: questionIdForItem(questions, item.id),
       verified: true,
       reason: isStillVague
         ? 'Reply still uses relative or subjective wording — kept as Unclear.'
@@ -353,6 +379,7 @@ function mergeReplyOffline(items: BriefItem[], reply: string): MergeReplyResult 
 
 export async function mergeClientReply(
   items: BriefItem[],
+  questions: BriefQuestion[],
   reply: string,
   timeoutMs = 60000
 ): Promise<MergeReplyResult> {
@@ -364,7 +391,7 @@ export async function mergeClientReply(
       const response = await fetch(`${baseUrl}/api/merge-reply`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ items: toBackendItems(items), reply }),
+        body: JSON.stringify({ items: toBackendItems(items), questions, reply }),
         signal: controller.signal,
       });
       if (response.ok) {
@@ -382,5 +409,5 @@ export async function mergeClientReply(
     }
   }
 
-  return mergeReplyOffline(items, reply);
+  return mergeReplyOffline(items, questions, reply);
 }

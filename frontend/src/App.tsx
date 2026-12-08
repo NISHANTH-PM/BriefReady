@@ -30,14 +30,20 @@ import { ResolveStep } from './components/ResolveStep';
 import { SendStep } from './components/SendStep';
 import { SourcePane } from './components/SourcePane';
 import { TrustBar } from './components/TrustBar';
+import { reconcileBriefFields, reconcileChecklist } from './engine/checklist';
 import { ExtractionError, extractBrief } from './engine/extractor';
+import { applyReplyProposal } from './engine/replyMerge';
+import { isQuestionableItem } from './engine/temporal';
 import { computeBriefMetrics } from './engine/verifier';
 import type {
   BackendMessages,
+  BriefChecklistItem,
+  BriefField,
   BriefGuidance,
   BriefItem,
   BriefMeta,
   BriefMetrics,
+  BriefQuestion,
   BriefStatus,
   ContradictionItem,
   GuidedStep,
@@ -46,6 +52,7 @@ import type {
   ReplyUpdateProposal,
   VerificationSummary,
 } from './types/brief';
+import { copyTextToClipboard } from './utils/clipboard';
 import { computeFallbackGuidance, draftClientMessage } from './utils/messageFormatter';
 import {
   clearDraft,
@@ -95,6 +102,14 @@ export function App() {
   );
   const [backendMetrics, setBackendMetrics] = useState<BriefMetrics | undefined>(undefined);
   const [backendMeta, setBackendMeta] = useState<BriefMeta | undefined>(initialSaved?.meta);
+  const [questions, setQuestions] = useState<BriefQuestion[]>(initialSaved?.questions ?? []);
+  const [briefFields, setBriefFields] = useState<Record<string, BriefField> | undefined>(
+    initialSaved?.briefFields
+  );
+  const [checklist, setChecklist] = useState<BriefChecklistItem[] | undefined>(
+    initialSaved?.checklist
+  );
+  const [projectType, setProjectType] = useState<string | undefined>(initialSaved?.projectType);
   const [hasUserEdited, setHasUserEdited] = useState<boolean>(false);
 
   const [extractorMode, setExtractorMode] = useState<'backend-api' | 'mock-sample' | 'heuristic'>(
@@ -136,6 +151,10 @@ export function App() {
         messages: backendMessages,
         guidance: backendGuidance,
         meta: backendMeta,
+        questions,
+        briefFields,
+        checklist,
+        projectType,
         extractorMode,
         updatedAt: Date.now(),
       });
@@ -151,6 +170,10 @@ export function App() {
     backendMessages,
     backendGuidance,
     backendMeta,
+    questions,
+    briefFields,
+    checklist,
+    projectType,
     extractorMode,
   ]);
 
@@ -169,7 +192,7 @@ export function App() {
   const handleCopy = useCallback(
     async (text: string, key: string) => {
       try {
-        await navigator.clipboard.writeText(text);
+        await copyTextToClipboard(text);
         setCopiedKey(key);
         showToast('Copied to clipboard');
         window.setTimeout(() => {
@@ -217,6 +240,10 @@ export function App() {
         setBackendGuidance(result.guidance);
         setBackendMetrics(result.metrics);
         setBackendMeta(result.meta);
+        setQuestions(result.questions ?? []);
+        setBriefFields(result.briefFields);
+        setChecklist(result.checklist);
+        setProjectType(result.projectType);
         setFallbackNotice(result.fallbackNotice ?? null);
         setHasUserEdited(false);
         setExtractorMode(result.extractorMode);
@@ -297,6 +324,14 @@ export function App() {
     );
   };
 
+  const handleToggleChecklist = (checklistItemId: string) => {
+    setChecklist((prev) =>
+      prev?.map((item) =>
+        item.id === checklistItemId ? { ...item, checked: !item.checked } : item
+      )
+    );
+  };
+
   const handleSelectItem = (itemId: string) => {
     setActiveItemId(itemId);
     if (advancedView) {
@@ -317,22 +352,13 @@ export function App() {
   };
 
   const handleAcceptReplyProposal = (proposal: ReplyUpdateProposal) => {
+    const nextItems = applyReplyProposal(items, proposal, questions);
+    if (nextItems === items) {
+      showToast('Proposal did not match its source item/question');
+      return;
+    }
     setHasUserEdited(true);
-    const nextStatus: BriefStatus =
-      proposal.proposed_label === 'Confirmed' ? 'confirmed' : 'unclear';
-    setItems((prev) =>
-      prev.map((item) =>
-        item.id === proposal.item_id
-          ? {
-              ...item,
-              value: proposal.proposed_text,
-              status: nextStatus,
-              reply_quote: proposal.reply_quote,
-              edited_by_user: true,
-            }
-          : item
-      )
-    );
+    setItems(nextItems);
     showToast('Brief updated from verified reply');
   };
 
@@ -356,7 +382,9 @@ export function App() {
   const confirmedCount = items.filter((i) => i.status === 'confirmed').length;
   const unclearCount = items.filter((i) => i.status === 'unclear').length;
   const missingCount = items.filter((i) => i.status === 'missing').length;
-  const openQuestionsCount = unclearCount + missingCount;
+  const openQuestionsCount = items.filter(
+    (i) => (i.status === 'unclear' || i.status === 'missing') && isQuestionableItem(i)
+  ).length;
 
   const liveMetrics = useMemo(() => {
     if (!hasUserEdited && backendMetrics) {
@@ -372,8 +400,20 @@ export function App() {
     return computeFallbackGuidance(items);
   }, [hasUserEdited, backendGuidance, items]);
 
+  const displayChecklist = useMemo(
+    () => reconcileChecklist(items, checklist),
+    [items, checklist]
+  );
+
+  const displayBriefFields = useMemo(
+    () => reconcileBriefFields(items, briefFields),
+    [items, briefFields]
+  );
+
   const unresolvedOrdered = useMemo(() => {
-    const unresolved = items.filter((i) => i.status === 'missing' || i.status === 'unclear');
+    const unresolved = items.filter(
+      (i) => (i.status === 'missing' || i.status === 'unclear') && isQuestionableItem(i)
+    );
     const order = activeGuidance.priority_order ?? [];
     if (order.length === 0) {
       return [...unresolved].sort((a, b) => {
@@ -974,6 +1014,7 @@ export function App() {
                         {activeTab === 'questions' && (
                           <ClientQuestionsTab
                             items={items}
+                            questions={questions}
                             onCopyText={handleCopy}
                             onOpenReplyMerger={() => setReplyModalOpen(true)}
                             copiedKey={copiedKey}
@@ -998,7 +1039,11 @@ export function App() {
                         {activeTab === 'deliverables' && (
                           <DeliverablesTab
                             items={items}
+                            checklist={displayChecklist}
+                            briefFields={displayBriefFields}
+                            projectType={projectType}
                             onToggleCheck={handleToggleCheck}
+                            onToggleChecklist={handleToggleChecklist}
                             onCopyChecklist={(md) => handleCopy(md, 'checklist')}
                             copiedKey={copiedKey}
                           />
@@ -1042,6 +1087,7 @@ export function App() {
       <ReplyMergerModal
         isOpen={replyModalOpen}
         items={items}
+        questions={questions}
         onClose={() => setReplyModalOpen(false)}
         onAcceptProposal={handleAcceptReplyProposal}
       />

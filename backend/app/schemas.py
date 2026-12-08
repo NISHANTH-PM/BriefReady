@@ -7,6 +7,7 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 Label = Literal["Confirmed", "Unclear", "Missing"]
+TemporalRole = Literal["commitment", "reference", "format", "historical", "other"]
 Priority = Literal["must", "nice"]
 QuestionStatus = Literal["open", "answered", "dismissed"]
 ChecklistStatus = Literal["confirmed", "unclear", "missing"]
@@ -17,6 +18,8 @@ ErrorCode = Literal[
     "VAGUE_TERM_CONFIRMED",
     "CLAIM_NOT_SUPPORTED",
     "MISSING_HAS_QUOTE",
+    "MISSING_TEMPORAL_ROLE",
+    "INVALID_TEMPORAL_ROLE",
 ]
 
 
@@ -45,6 +48,7 @@ class ProposedItem(BaseModel):
     quote: str | None = None
     reason: str = ""
     detail_keys: list[str] = Field(default_factory=list)
+    temporal_role: TemporalRole | None = None
 
 
 class ValidationResult(BaseModel):
@@ -57,6 +61,7 @@ class ValidationResult(BaseModel):
     end_offset: int | None = None
     enforced_label: Label
     reason: str = ""
+    temporal_role: TemporalRole | None = None
 
 
 class BriefItem(BaseModel):
@@ -71,6 +76,7 @@ class BriefItem(BaseModel):
     end_offset: int | None = None
     reason: str = ""
     detail_keys: list[str] = Field(default_factory=list)
+    temporal_role: TemporalRole | None = None
     downgraded: bool = False
     reply_quote: str | None = None
     confidence: float = 1.0
@@ -213,6 +219,7 @@ class MergeReplyRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     items: list[BriefItem]
+    questions: list[QuestionItem] = Field(default_factory=list)
     reply: str = Field(..., min_length=1, description="Client reply text (max 8,000 chars).")
 
     @field_validator("reply")
@@ -243,6 +250,8 @@ class ProposedUpdate(BaseModel):
     reply_quote: str
     start_offset: int
     end_offset: int
+    temporal_role: TemporalRole | None = None
+    source_question_id: str | None = None
     verified: bool = True
     reason: str
 

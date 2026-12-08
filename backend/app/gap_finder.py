@@ -10,7 +10,7 @@ from pathlib import Path
 from typing import Any
 
 from app.schemas import BriefItem, ContradictionFlag, Metrics
-from app.validators import _normalize_number
+from app.validators import _normalize_number, has_explicit_calendar_date, is_deadline_evidence
 
 DATA_DIR = Path(__file__).resolve().parent.parent / "data"
 
@@ -358,7 +358,13 @@ class GapAnalysisResult:
     project_type: str = "website"
 
 
-def _item_matches_taxonomy(item: BriefItem, entry: dict[str, Any]) -> bool:
+def _item_matches_taxonomy(
+    item: BriefItem,
+    entry: dict[str, Any],
+    clean_text: str | None = None,
+) -> bool:
+    if entry["key"] == "deadline":
+        return is_deadline_evidence(item, clean_text)
     if entry["key"] in item.detail_keys:
         return True
     aliases = {alias.lower() for alias in entry.get("aliases", [])}
@@ -423,8 +429,12 @@ def _detect_contradictions(items: list[BriefItem], clean_text: str) -> list[Cont
             )
         )
 
-    # 3. Conflicting deadlines.
-    deadline_items = [i for i in items if i.category.lower() in {"deadline", "date"} and i.quote]
+    # 3. Conflicting deadlines (commitments with explicit dates only).
+    deadline_items = [
+        i
+        for i in items
+        if i.temporal_role == "commitment" and has_explicit_calendar_date(i.quote or "")
+    ]
     deadline_values: list[tuple[str, BriefItem]] = []
     for item in deadline_items:
         m = _MONTH_DAY_RX.search(item.quote or "")
@@ -513,7 +523,7 @@ def analyze_gaps_and_score(
     taxonomy = get_taxonomy_for_project_type(project_type)
 
     for entry in taxonomy:
-        covered = any(_item_matches_taxonomy(item, entry) for item in items)
+        covered = any(_item_matches_taxonomy(item, entry, clean_text) for item in items)
         if not covered:
             items.append(
                 BriefItem(

@@ -1,3 +1,4 @@
+import { isQuestionableItem } from '../engine/temporal';
 import type { BriefGuidance, BriefItem, MessageTone } from '../types/brief';
 
 /**
@@ -7,8 +8,8 @@ import type { BriefGuidance, BriefItem, MessageTone } from '../types/brief';
  */
 export function draftClientMessage(items: BriefItem[], tone: MessageTone): string {
   const confirmed = items.filter((i) => i.status === 'confirmed');
-  const unclear = items.filter((i) => i.status === 'unclear');
-  const missing = items.filter((i) => i.status === 'missing');
+  const unclear = items.filter((i) => i.status === 'unclear' && isQuestionableItem(i));
+  const missing = items.filter((i) => i.status === 'missing' && isQuestionableItem(i));
 
   const confirmedSummary =
     confirmed.length > 0
@@ -102,7 +103,9 @@ export function draftClientMessage(items: BriefItem[], tone: MessageTone): strin
  * or after the user edits/resolves items locally.
  */
 export function computeFallbackGuidance(items: BriefItem[]): BriefGuidance {
-  const unresolved = items.filter((i) => i.status === 'missing' || i.status === 'unclear');
+  const unresolved = items.filter(
+    (i) => (i.status === 'missing' || i.status === 'unclear') && isQuestionableItem(i)
+  );
   const mustAsk = unresolved.filter(
     (i) => i.blocker_level === 'must-ask' || i.status === 'missing'
   );

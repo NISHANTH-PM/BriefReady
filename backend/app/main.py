@@ -265,6 +265,7 @@ def merge_reply_endpoint(
             items=payload.items,
             raw_reply=payload.reply,
             llm_client=llm_client,
+            questions=payload.questions,
         )
     except (InputLengthError, EmptyInputError) as exc:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc

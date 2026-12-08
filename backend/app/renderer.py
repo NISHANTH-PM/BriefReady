@@ -11,7 +11,7 @@ from app.schemas import (
     Guidance,
     QuestionItem,
 )
-from app.validators import find_relative_dates, find_vague_terms
+from app.validators import find_relative_dates, find_vague_terms, is_deadline_evidence, is_temporal_item
 
 TBC_DEFAULT = "To be confirmed"
 
@@ -40,6 +40,8 @@ def build_brief_fields(items: list[BriefItem]) -> dict[str, BriefField]:
             if item.label == "Confirmed"
             and (bool(detail_keys.intersection(item.detail_keys)) or item.category.lower() in aliases_lower)
         ]
+        if key == "deadline":
+            confirmed_items = [item for item in confirmed_items if is_deadline_evidence(item)]
         if confirmed_items:
             value = "; ".join(
                 f'"{item.reply_quote}" (client reply)' if item.reply_quote else item.text
@@ -78,6 +80,13 @@ def build_checklist(items: list[BriefItem], project_type: str = "website") -> li
             for item in items
             if key in item.detail_keys or item.category.lower() in aliases_lower
         ]
+        if key == "deadline":
+            matching = [
+                item
+                for item in matching
+                if item.label == "Missing"
+                or (item.temporal_role == "commitment" and (item.label != "Confirmed" or is_deadline_evidence(item)))
+            ]
 
         confirmed = [i for i in matching if i.label == "Confirmed"]
         unclear = [i for i in matching if i.label == "Unclear"]
@@ -160,6 +169,9 @@ def build_questions(
                     why="Not stated in the client request",
                 )
             )
+            continue
+
+        if is_temporal_item(item) and item.temporal_role not in {"commitment"}:
             continue
 
         # Unclear item

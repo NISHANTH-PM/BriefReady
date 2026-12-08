@@ -11,13 +11,19 @@ from typing import Any
 
 import regex
 
-from app.schemas import ErrorCode, Label, ProposedItem, ValidationResult
+from app.schemas import BriefItem, ErrorCode, Label, ProposedItem, TemporalRole, ValidationResult
 
 DATA_DIR = Path(__file__).resolve().parent.parent / "data"
 
 _MONTH_PATTERN = (
     r"(?:Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|Jun(?:e)?|"
     r"Jul(?:y)?|Aug(?:ust)?|Sep(?:tember)?|Oct(?:ober)?|Nov(?:ember)?|Dec(?:ember)?)"
+)
+
+DATE_FORMAT_TEMPLATE_RX = regex.compile(
+    r"\b(?:DD|MM|YYYY|YY|dd|mm|yyyy|yy)[/.-](?:DD|MM|YYYY|YY|dd|mm|yyyy|yy)"
+    r"(?:[/.-](?:DD|MM|YYYY|YY|dd|mm|yyyy|yy))?\b",
+    regex.IGNORECASE,
 )
 
 HARD_DATE_RX = regex.compile(
@@ -27,6 +33,81 @@ HARD_DATE_RX = regex.compile(
     r"|\b\d{1,2}/\d{1,2}(?:/\d{2,4})?\b",
     regex.IGNORECASE,
 )
+
+TEMPORAL_ROLES: frozenset[str] = frozenset({"commitment", "reference", "format", "historical", "other"})
+
+_FORMAT_CUE_RX = regex.compile(
+    r"\b(?:date\s+format|format(?:ted|ting)?|display(?:ed|ing)?|render(?:ed|ing)?|"
+    r"use|using|write|written|enter(?:ed)?)\b",
+    regex.IGNORECASE,
+)
+_HISTORICAL_CUE_RX = regex.compile(
+    r"\b(?:previous(?:ly)?|last|past|former(?:ly)?|already|originally|earlier|ago|"
+    r"back\s+in|historic(?:al)?|used\s+to)\b",
+    regex.IGNORECASE,
+)
+_REFERENCE_CUE_RX = regex.compile(
+    r"\b(?:placed|ordered|received|signed|created|dated|purchased|booked|paid|"
+    r"issued|completed|published|sent\s+on)\b",
+    regex.IGNORECASE,
+)
+_COMMITMENT_CUE_RX = regex.compile(
+    r"\b(?:by|before|due|deadline|deliver(?:y|ed|ing)?|launch(?:ing|ed)?|"
+    r"go[-\s]?live|target(?:ing)?|complete|finish|submit|need|needs|must|should|"
+    r"release|ship|final|urgent|asap)\b",
+    regex.IGNORECASE,
+)
+_DATE_CATEGORIES = {"date", "deadline", "timeline"}
+
+
+def infer_temporal_role(context: str, quote: str = "") -> TemporalRole:
+    """Classify a date expression conservatively from its surrounding source sentence."""
+    haystack = f"{context} {quote}".strip()
+    if DATE_FORMAT_TEMPLATE_RX.search(quote) or (
+        DATE_FORMAT_TEMPLATE_RX.search(haystack) and _FORMAT_CUE_RX.search(haystack)
+    ):
+        return "format"
+    if _HISTORICAL_CUE_RX.search(haystack):
+        return "historical"
+    if _REFERENCE_CUE_RX.search(haystack):
+        return "reference"
+    if _COMMITMENT_CUE_RX.search(haystack):
+        return "commitment"
+    return "other"
+
+
+def is_temporal_item(item: ProposedItem | BriefItem) -> bool:
+    """Return True when an item's category or taxonomy keys represent a date claim."""
+    category = item.category.strip().lower()
+    if category in _DATE_CATEGORIES or re.search(r"\b(?:date|timeline)\b", category):
+        return True
+    return any(key.lower() in {"deadline", "timeline"} for key in item.detail_keys)
+
+
+def has_explicit_calendar_date(text: str) -> bool:
+    """Return True when text contains a concrete calendar date."""
+    return bool(text and HARD_DATE_RX.search(text))
+
+
+def is_deadline_evidence(
+    item: ProposedItem | BriefItem,
+    source_text: str | None = None,
+) -> bool:
+    """Only a Confirmed commitment with an explicit date in the source quote covers the deadline."""
+    if item.label != "Confirmed" or item.temporal_role != "commitment" or not is_temporal_item(item):
+        return False
+    quote = (item.quote or "").strip()
+    if not quote or not HARD_DATE_RX.search(quote):
+        return False
+    if not check_numbers_and_dates_match(item.text, quote):
+        return False
+    if source_text is not None and quote not in source_text:
+        return False
+    start = getattr(item, "start_offset", None)
+    end = getattr(item, "end_offset", None)
+    if source_text is not None and start is not None and end is not None:
+        return source_text[start:end] == quote
+    return True
 
 _NUMBER_TOKEN_RX = re.compile(
     r"\d+(?:,\d{3})*(?:\.\d+)?(?:\s?(?:k|m|b|lakh|lakhs|cr|crore))?\b",
@@ -346,6 +427,7 @@ def validate_item(item: ProposedItem, clean_text: str) -> ValidationResult:
                 error_codes=error_codes,
                 enforced_label="Missing",
                 reason="Missing items must carry quote=null.",
+                temporal_role=None,
             )
         return ValidationResult(
             item_id=item.id,
@@ -353,6 +435,7 @@ def validate_item(item: ProposedItem, clean_text: str) -> ValidationResult:
             error_codes=[],
             enforced_label="Missing",
             reason=item.reason or "Not stated in the client request.",
+            temporal_role=None,
         )
 
     # Confirmed or Unclear items require an exact verbatim quote in clean_text.
@@ -364,6 +447,7 @@ def validate_item(item: ProposedItem, clean_text: str) -> ValidationResult:
             error_codes=error_codes,
             enforced_label=item.label,
             reason="Confirmed or Unclear items require a verbatim quote.",
+            temporal_role=item.temporal_role if is_temporal_item(item) else None,
         )
 
     offsets = compute_quote_offsets(clean_text, item.quote)
@@ -375,6 +459,7 @@ def validate_item(item: ProposedItem, clean_text: str) -> ValidationResult:
             error_codes=error_codes,
             enforced_label=item.label,
             reason="Proposed quote was not found verbatim in the sanitised client request.",
+            temporal_role=item.temporal_role if is_temporal_item(item) else None,
         )
 
     start_offset, end_offset = offsets
@@ -386,13 +471,27 @@ def validate_item(item: ProposedItem, clean_text: str) -> ValidationResult:
     if item.label == "Confirmed" and not check_content_word_coverage(item.text, matched_quote):
         error_codes.append("CLAIM_NOT_SUPPORTED")
 
+    date_like = is_temporal_item(item)
+    temporal_role: TemporalRole | None = item.temporal_role if date_like else None
+    enforced_label: Label = item.label
+    reason = item.reason
+
+    if date_like and temporal_role is None:
+        error_codes.append("MISSING_TEMPORAL_ROLE")
+        if enforced_label == "Confirmed":
+            enforced_label = "Unclear"
+            reason = "Date-related item is missing temporal_role; treated conservatively."
+    elif date_like and temporal_role not in TEMPORAL_ROLES:
+        error_codes.append("INVALID_TEMPORAL_ROLE")
+        temporal_role = None
+        if enforced_label == "Confirmed":
+            enforced_label = "Unclear"
+            reason = "Date-related item has an invalid temporal_role; treated conservatively."
+
     vague_hits = find_vague_terms(matched_quote)
     rel_hits = find_relative_dates(matched_quote)
     has_hard_date = bool(HARD_DATE_RX.search(matched_quote))
     has_unresolved_relative_date = bool(rel_hits) and not has_hard_date
-
-    enforced_label: Label = item.label
-    reason = item.reason
 
     if vague_hits or has_unresolved_relative_date:
         enforced_label = "Unclear"
@@ -403,6 +502,17 @@ def validate_item(item: ProposedItem, clean_text: str) -> ValidationResult:
             else:
                 reason = f"Relative date '{rel_hits[0]['term']}' requires a calendar date."
 
+    if (
+        date_like
+        and temporal_role == "commitment"
+        and item.label == "Confirmed"
+        and not has_hard_date
+        and "VAGUE_TERM_CONFIRMED" not in error_codes
+    ):
+        enforced_label = "Unclear"
+        error_codes.append("VAGUE_TERM_CONFIRMED")
+        reason = "Temporal commitment requires an explicit calendar date."
+
     is_valid = len(error_codes) == 0
     return ValidationResult(
         item_id=item.id,
@@ -412,6 +522,7 @@ def validate_item(item: ProposedItem, clean_text: str) -> ValidationResult:
         end_offset=end_offset,
         enforced_label=enforced_label,
         reason=reason,
+        temporal_role=temporal_role,
     )
 
 
