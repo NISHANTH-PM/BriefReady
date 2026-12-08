@@ -1895,18 +1895,7 @@ Operations Lead, Roast & Co.`;
           }
           state.items.push(item);
         });
-        state.rejected.forEach((rejected) => {
-          state.items.push({
-            id: nextId(),
-            label: "M",
-            cat: "Tooling",
-            detailKeys: [],
-            claim: "Subscription tool and who pays for it",
-            reason: "Not stated in the message. The extractor's claim was rejected.",
-            downgraded: true,
-            rejectedId: rejected.id
-          });
-        });
+        // Rejected extraction candidates are recorded for diagnostics, not turned into invented requirements.
       }
 
       function computeCompleteness(items) {
@@ -1949,71 +1938,7 @@ Operations Lead, Roast & Co.`;
         return state.text.slice(left, right).trim();
       }
 
-      function missingTopicFromClaim(claim) {
-        return String(claim || "")
-          .replace(/^(?:no|who|which|what)\s+/i, "")
-          .replace(/\s+(?:is|are)\s+not\s+stated.*$/i, "")
-          .replace(/\s+is\s+not\s+given.*$/i, "")
-          .replace(/\s+has\s+not\s+been\s+specified.*$/i, "")
-          .replace(/[.?!]+$/, "")
-          .trim();
-      }
-
-      function buildQuestions() {
-        const questions = state.items
-          .filter((item) => item.label !== "C")
-          .map((item) => {
-            const quote = typeof item.quote === "string" ? item.quote.trim() : "";
-            const sourceContext = sourceSentenceForQuote(quote);
-            const relative = findRelativeDates(quote);
-            const vague = findVagueTerms(quote);
-            let text;
-            let priority = "nice";
-            let why;
-
-            if (item.label === "M") {
-              const topic = missingTopicFromClaim(item.claim) || String(item.text || item.claim || "").trim();
-              text = "What information should we use for " + topic + " on this project?";
-              priority = /deadline|budget|scope|page|platform/i.test(topic) ? "must" : "nice";
-              why = "This information was not provided in the client message.";
-            } else if (item.cat === "Date" || relative.length) {
-              const phrase = relative.length ? relative[0].term : quote;
-              text = "What calendar date does “" + phrase + "” refer to in this project?";
-              priority = "must";
-              why = sourceContext ? "The message uses a relative date: " + sourceContext : "The date needs an exact calendar reference.";
-            } else if (vague.length) {
-              const phrase = vague[0].term;
-              text = sourceContext
-                ? "In the context of “" + sourceContext + "”, what would “" + phrase + "” mean in practical, observable terms?"
-                : "What would “" + phrase + "” mean in practical, observable terms for this project?";
-              why = sourceContext ? "This wording is open to interpretation in the quoted sentence." : "This wording needs a clearer definition.";
-            } else {
-              const subject = quote || String(item.claim || item.text || "").trim();
-              text = "What specific outcome or requirement should we understand from “" + subject + "”?";
-              why = sourceContext ? "This part of the client message needs clarification: " + sourceContext : "The extracted requirement needs clarification.";
-            }
-
-            return {
-              id: "q-" + item.id,
-              priority,
-              text,
-              why,
-              sourceItemId: quote ? item.id : null,
-              sourceQuote: quote || null
-            };
-          });
-
-        const seen = new Set();
-        return questions.filter((question) => {
-          const key = question.text.trim().toLowerCase();
-          if (seen.has(key)) return false;
-          seen.add(key);
-          return true;
-        }).sort((a, b) =>
-          (a.priority === "must" ? 0 : 1) - (b.priority === "must" ? 0 : 1)
-        );
-      }
-      function buildBrief() {
+      function questionTextFromClaim(claim) {\n        const value = String(claim || "").replace(/\s+/g, " ").trim().replace(/[.?!]+$/, "");\n        if (!value) return "";\n        if (/^(?:who|what|when|where|why|which|how)\b/i.test(value)) {\n          return value.charAt(0).toUpperCase() + value.slice(1) + "?";\n        }\n        return "Could you clarify " + value.charAt(0).toLowerCase() + value.slice(1) + "?";\n      }\n\n      function buildQuestions() {\n        const candidates = state.items.filter((item) => item.label !== "C");\n        const questions = [];\n        const seen = new Set();\n        const seenMissingCategories = new Set();\n\n        candidates.forEach((item) => {\n          const quote = typeof item.quote === "string" ? item.quote.trim() : "";\n          const sourceContext = sourceSentenceForQuote(quote);\n          const relative = findRelativeDates(quote);\n          const vague = findVagueTerms(quote);\n          const claim = String(item.claim || "").trim();\n          let text = "";\n          let why = "";\n          let priority = "nice";\n\n          if (!quote || item.label === "M") {\n            // A missing field gets one question per category, derived from the extractor claim.\n            if (seenMissingCategories.has(item.cat)) return;\n            seenMissingCategories.add(item.cat);\n            text = questionTextFromClaim(claim);\n            why = "This detail is not present in the client message.";\n            priority = /deadline|budget|scope|page|platform/i.test(item.cat + " " + claim) ? "must" : "nice";\n          } else if (item.cat === "Date" || relative.length) {\n            const phrase = relative.length ? relative[0].term : quote;\n            text = "What exact calendar date does “" + phrase + "” refer to?";\n            why = sourceContext ? "The date is relative in this sentence: " + sourceContext : "The date needs an exact calendar reference.";\n            priority = "must";\n          } else if (vague.length) {\n            const phrase = vague.map((entry) => entry.term).join(", ");\n            text = "In this sentence — “" + (sourceContext || quote) + "” — what specific, observable result would “" + phrase + "” describe?";\n            why = "The quoted wording can be interpreted in more than one way.";\n          } else {\n            text = questionTextFromClaim(claim || quote);\n            why = sourceContext ? "This requirement needs clarification in context: " + sourceContext : "This requirement needs clarification.";\n          }\n\n          const semanticKey = (item.cat + "|" + (quote || claim))\n            .toLowerCase()\n            .replace(/[^a-z0-9]+/g, " ")\n            .trim();\n          if (!text || seen.has(semanticKey)) return;\n          seen.add(semanticKey);\n          questions.push({\n            id: "q-" + item.id, priority, text, why,\n            sourceItemId: quote ? item.id : null,\n            sourceQuote: quote || null\n          });\n        });\n\n        return questions.sort((a, b) =>\n          (a.priority === "must" ? 0 : 1) - (b.priority === "must" ? 0 : 1)\n        );\n      }\n      function buildBrief() {
         return BRIEF_FIELDS.map((field) => {
           const confirmed = state.items.filter(
             (item) => item.label === "C" && field.cats.includes(item.cat)
