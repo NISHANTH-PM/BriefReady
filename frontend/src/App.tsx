@@ -52,6 +52,7 @@ import type {
   ReplyUpdateProposal,
   VerificationSummary,
 } from './types/brief';
+import { copyTextToClipboard } from './utils/clipboard';
 import { computeFallbackGuidance, draftClientMessage } from './utils/messageFormatter';
 import {
   clearDraft,
@@ -191,7 +192,7 @@ export function App() {
   const handleCopy = useCallback(
     async (text: string, key: string) => {
       try {
-        await navigator.clipboard.writeText(text);
+        await copyTextToClipboard(text);
         setCopiedKey(key);
         showToast('Copied to clipboard');
         window.setTimeout(() => {

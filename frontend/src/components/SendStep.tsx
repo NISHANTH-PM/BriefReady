@@ -1,6 +1,7 @@
 import React from 'react';
-import { Check, Copy, Mail, MessageSquare, Reply, Smartphone } from 'lucide-react';
+import { Check, Copy, Mail, MessageCircle, MessageSquare, Reply, Smartphone } from 'lucide-react';
 import type { MessageTone } from '../types/brief';
+import { buildEmailShareUrl, buildWhatsAppShareUrl } from '../utils/shareLinks';
 
 interface SendStepProps {
   messageTone: MessageTone;
@@ -28,6 +29,19 @@ export const SendStep: React.FC<SendStepProps> = ({
   const isCopied = copiedKey === 'send-step-msg';
   const toneLabel =
     messageTone === 'whatsapp' ? 'WhatsApp' : messageTone === 'sms' ? 'SMS' : 'Email';
+  const hasShareableMessage = draftedMessage.trim().length > 0;
+
+  const handleShareWhatsApp = () => {
+    const url = buildWhatsAppShareUrl(draftedMessage);
+    if (!url) return;
+    window.open(url, '_blank', 'noopener,noreferrer');
+  };
+
+  const handleShareEmail = () => {
+    const url = buildEmailShareUrl(draftedMessage);
+    if (!url) return;
+    window.location.href = url;
+  };
 
   return (
     <div
@@ -131,7 +145,7 @@ export const SendStep: React.FC<SendStepProps> = ({
         {draftedMessage}
       </div>
 
-      {/* Large Copy Button + "Client replied?" link */}
+      {/* Large Copy Button + share shortcuts + "Client replied?" link */}
       <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3 pt-1">
         <button
           type="button"
@@ -153,6 +167,44 @@ export const SendStep: React.FC<SendStepProps> = ({
             </>
           )}
         </button>
+
+        <div className="flex items-stretch gap-2">
+          <button
+            type="button"
+            onClick={handleShareWhatsApp}
+            disabled={!hasShareableMessage}
+            aria-label="Share client message on WhatsApp"
+            className="flex-1 sm:flex-none inline-flex items-center justify-center gap-1.5 text-xs font-semibold px-3.5 py-3 rounded-xl border cursor-pointer transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+            style={{
+              backgroundColor: 'var(--bg-canvas)',
+              borderColor: 'var(--border-strong)',
+              color: 'var(--ink-primary)',
+            }}
+          >
+            <MessageCircle
+              className="w-4 h-4"
+              style={{ color: 'var(--status-confirmed-fg)' }}
+              aria-hidden
+            />
+            <span>WhatsApp</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={handleShareEmail}
+            disabled={!hasShareableMessage}
+            aria-label="Share client message by email"
+            className="flex-1 sm:flex-none inline-flex items-center justify-center gap-1.5 text-xs font-semibold px-3.5 py-3 rounded-xl border cursor-pointer transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+            style={{
+              backgroundColor: 'var(--bg-canvas)',
+              borderColor: 'var(--border-strong)',
+              color: 'var(--ink-primary)',
+            }}
+          >
+            <Mail className="w-4 h-4" style={{ color: 'var(--accent-primary)' }} aria-hidden />
+            <span>Email</span>
+          </button>
+        </div>
 
         <button
           type="button"
