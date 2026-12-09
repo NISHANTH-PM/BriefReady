@@ -25,7 +25,11 @@ export function getSelectedQuestions(questions, questionChecks) {
 export function buildQuestionMessage(questions, questionChecks, tone) {
   const checked = getSelectedQuestions(questions, questionChecks);
   const list = checked.map((question, index) => `${index + 1}. ${question.text}`).join("\n");
-  return tone === "Email"
-    ? `Subject: A few questions before we start\n\nHi,\n\nThanks for the details. To build the right thing, could you confirm:\n\n${list}\n\nThanks,\n[Your name]`
-    : `Hi, a few quick questions:\n${list}\n\nThanks!`;
+  if (tone === "Email") {
+    return `Subject: A few questions before we start\n\nHi,\n\nThanks for the details. To build the right thing, could you confirm:\n\n${list}\n\nThanks,\n[Your name]`;
+  }
+  if (tone === "SMS") {
+    return `Hi! A few quick questions before we start:\n${list}\n\nThanks!`;
+  }
+  return `Hi, a few quick questions:\n${list}\n\nThanks!`;
 }

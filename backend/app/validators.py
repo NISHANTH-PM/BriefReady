@@ -167,6 +167,95 @@ _CONTENT_BOILERPLATE = {
     "delivery", "content", "owner", "lacks", "currency", "amount", "worth",
 }
 
+_SPEED_METRIC_RX = regex.compile(
+    r"\b\d+(?:\.\d+)?\s?(?:s|sec|secs|seconds|ms|milliseconds)\b",
+    regex.IGNORECASE,
+)
+_SPEED_VAGUE_TERMS = frozenset(
+    {"fast", "faster", "quick", "quickly", "speedy", "lightweight"}
+)
+_DESIGN_VAGUE_TERMS = frozenset(
+    {
+        "premium",
+        "modern",
+        "clean",
+        "minimal",
+        "polished",
+        "intuitive",
+        "responsive",
+        "high-quality",
+        "sleek",
+        "user-friendly",
+        "professional",
+        "beautiful",
+        "seamless",
+        "attractive",
+        "cool",
+        "nice",
+        "good",
+        "awesome",
+        "catchy",
+        "engaging",
+        "simple",
+        "basic",
+    }
+)
+_DESIGN_CRITERIA_PATTERNS: tuple[regex.Pattern[str], ...] = (
+    regex.compile(r"\b(?:typography|typeface|fonts?|type\s+scale)\b", regex.IGNORECASE),
+    regex.compile(
+        r"\b(?:product\s+photography|photography|photos?|imagery|illustrations?|iconography|icons?)\b",
+        regex.IGNORECASE,
+    ),
+    regex.compile(
+        r"\b(?:branding|brand\s+(?:guidelines|identity|palette|colors?|colours?)|"
+        r"color\s+(?:palette|scheme)|colour\s+(?:palette|scheme))\b",
+        regex.IGNORECASE,
+    ),
+    regex.compile(r"\b(?:layout|grid|breakpoints?)\b", regex.IGNORECASE),
+    regex.compile(r"\b(?:spacing|whitespace|white\s+space|padding|margins?|alignment)\b", regex.IGNORECASE),
+    regex.compile(r"\b(?:visual\s+hierarchy|hierarchy|contrast|readability)\b", regex.IGNORECASE),
+    regex.compile(r"\b(?:navigation|nav(?:bar)?|menu\s+structure|breadcrumbs?)\b", regex.IGNORECASE),
+    regex.compile(
+        r"\b(?:interactions?|micro-?interactions?|transitions?|hover\s+states?|"
+        r"loading\s+states?|focus\s+states?|accessibility|wcag)\b",
+        regex.IGNORECASE,
+    ),
+    regex.compile(
+        r"\b(?:e-?commerce\s+conventions|design\s+conventions|ui\s+conventions|conventions|patterns?)\b",
+        regex.IGNORECASE,
+    ),
+    regex.compile(r"\bno\s+(?:unnecessary\s+)?(?:decoration|clutter|ornamentation)\b", regex.IGNORECASE),
+)
+
+
+def _has_concrete_design_spec(text: str) -> bool:
+    """Return True when text defines design expectations using >= 2 concrete UI/visual criteria."""
+    return sum(1 for rx in _DESIGN_CRITERIA_PATTERNS if rx.search(text)) >= 2
+
+
+def _unresolved_vague_terms(
+    matched_quote: str,
+    vague_hits: list[dict[str, Any]],
+) -> list[dict[str, Any]]:
+    """Filter out vague terms backed by an explicit speed metric or concrete design spec."""
+    if not vague_hits:
+        return []
+    has_speed_metric = bool(_SPEED_METRIC_RX.search(matched_quote))
+    has_design_spec = _has_concrete_design_spec(matched_quote)
+
+    unresolved: list[dict[str, Any]] = []
+    for hit in vague_hits:
+        term_lower = hit["term"].lower()
+        if hit.get("is_timeline"):
+            unresolved.append(hit)
+            continue
+        if has_speed_metric and term_lower in _SPEED_VAGUE_TERMS:
+            continue
+        if has_design_spec and term_lower in _DESIGN_VAGUE_TERMS:
+            continue
+        unresolved.append(hit)
+    return unresolved
+
 
 @lru_cache(maxsize=1)
 def load_vague_terms_config() -> dict[str, Any]:
@@ -488,7 +577,7 @@ def validate_item(item: ProposedItem, clean_text: str) -> ValidationResult:
             enforced_label = "Unclear"
             reason = "Date-related item has an invalid temporal_role; treated conservatively."
 
-    vague_hits = find_vague_terms(matched_quote)
+    vague_hits = _unresolved_vague_terms(matched_quote, find_vague_terms(matched_quote))
     rel_hits = find_relative_dates(matched_quote)
     has_hard_date = bool(HARD_DATE_RX.search(matched_quote))
     has_unresolved_relative_date = bool(rel_hits) and not has_hard_date

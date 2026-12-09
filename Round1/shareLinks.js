@@ -9,6 +9,11 @@ export function buildWhatsAppShareUrl(message) {
   return `https://wa.me/?text=${encodeURIComponent(message)}`;
 }
 
+export function buildSmsShareUrl(message) {
+  if (!hasMessage(message)) return null;
+  return `sms:?&body=${encodeURIComponent(message)}`;
+}
+
 export function buildEmailShareUrl(message) {
   if (!hasMessage(message)) return null;
   return `mailto:?subject=${encodeURIComponent(EMAIL_SUBJECT)}&body=${encodeURIComponent(message)}`;

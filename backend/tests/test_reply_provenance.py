@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
+import copy
 import re
 import pytest
 
 from app.llm_client import MockLLMClient, OpenAICompatibleLLMClient
 from app.reply_merger import merge_client_reply
-from app.schemas import BriefItem, QuestionItem
+from app.schemas import BriefItem, ProposedItem, QuestionItem
+from app.validators import validate_item
 
 
 def _deadline_item() -> BriefItem:
@@ -1048,3 +1050,264 @@ def test_content_provider_matching_requires_content_evidence(
         proposal = response.proposed_updates[0]
         assert proposal.reply_quote == reply
         assert proposal.source_question_id == expected_source_question_id
+
+
+def test_measurable_fast_speed_requirement_is_confirmed() -> None:
+    reply = "Fast: Main pages should load within 2.5 seconds on a typical mobile connection."
+    candidate = ProposedItem(
+        id="u-fast",
+        label="Confirmed",
+        category="Vague term",
+        text=reply,
+        quote=reply,
+        detail_keys=["design_style"],
+    )
+    validation = validate_item(candidate, reply)
+    assert validation.valid is True
+    assert validation.error_codes == []
+    assert validation.enforced_label == "Confirmed"
+
+    open_item = BriefItem(
+        id="u-fast",
+        label="Unclear",
+        category="Vague term",
+        text='"fast" has no target',
+        quote="load fast on mobile",
+        start_offset=0,
+        end_offset=19,
+        detail_keys=["design_style"],
+    )
+    question = _question(
+        "q-fast",
+        "u-fast",
+        'What does "fast" mean in measurable terms or concrete examples?',
+    )
+    response = merge_client_reply([open_item], reply, MockLLMClient(), questions=[question])
+
+    assert len(response.proposed_updates) == 1
+    proposal = response.proposed_updates[0]
+    assert proposal.proposed_label == "Confirmed"
+    assert proposal.reply_quote == reply
+    assert proposal.source_question_id == "q-fast"
+
+
+def test_concrete_premium_modern_clean_specifications_are_confirmed() -> None:
+    items = [
+        BriefItem(
+            id="u-premium",
+            label="Unclear",
+            category="Vague term",
+            text='"premium" is subjective',
+            quote="feel premium",
+            start_offset=0,
+            end_offset=12,
+            detail_keys=["design_style"],
+        ),
+        BriefItem(
+            id="u-modern",
+            label="Unclear",
+            category="Vague term",
+            text='"modern" is subjective',
+            quote="modern",
+            start_offset=14,
+            end_offset=20,
+            detail_keys=["design_style"],
+        ),
+        BriefItem(
+            id="u-clean",
+            label="Unclear",
+            category="Vague term",
+            text='"clean" is subjective',
+            quote="clean",
+            start_offset=22,
+            end_offset=27,
+            detail_keys=["design_style"],
+        ),
+    ]
+    questions = [
+        _question("q-premium", "u-premium", 'What does "premium" mean in measurable terms or concrete examples?'),
+        _question("q-modern", "u-modern", 'What does "modern" mean in measurable terms or concrete examples?'),
+        _question("q-clean", "u-clean", 'What does "clean" mean in measurable terms or concrete examples?'),
+    ]
+    reply = (
+        "1. Premium: High-quality product photography, refined typography, consistent branding and polished presentation.\n"
+        "2. Modern: Contemporary layout, intuitive navigation, responsive interactions and current e-commerce conventions.\n"
+        "3. Clean: Minimal layout, consistent spacing, clear visual hierarchy and no unnecessary decoration."
+    )
+
+    response = merge_client_reply(items, reply, MockLLMClient(), questions=questions)
+    proposals = {p.item_id: p for p in response.proposed_updates}
+
+    assert set(proposals) == {"u-premium", "u-modern", "u-clean"}
+    for item_id, q_id in (("u-premium", "q-premium"), ("u-modern", "q-modern"), ("u-clean", "q-clean")):
+        assert proposals[item_id].proposed_label == "Confirmed"
+        assert proposals[item_id].source_question_id == q_id
+        assert proposals[item_id].reply_quote in reply
+
+
+@pytest.mark.parametrize(
+    "bare_phrase",
+    [
+        "make it premium",
+        "Make it intuitive, polished, and responsive.",
+        "load fast on mobile",
+    ],
+)
+def test_bare_subjective_statements_remain_unclear(bare_phrase: str) -> None:
+    candidate = ProposedItem(
+        id="u-subj",
+        label="Confirmed",
+        category="Vague term",
+        text=bare_phrase,
+        quote=bare_phrase,
+        detail_keys=["design_style"],
+    )
+    validation = validate_item(candidate, bare_phrase)
+    assert validation.valid is False
+    assert "VAGUE_TERM_CONFIRMED" in validation.error_codes
+    assert validation.enforced_label == "Unclear"
+
+    open_item = BriefItem(
+        id="u-subj",
+        label="Unclear",
+        category="Vague term",
+        text='"premium" is subjective',
+        quote="premium",
+        start_offset=0,
+        end_offset=7,
+        detail_keys=["design_style"],
+    )
+
+    class OverconfidentLLM(MockLLMClient):
+        provider_name = "test-live-provider"
+
+        def extract_reply_updates(self, open_items, wrapped_reply, sentences, questions=None):
+            return [
+                {
+                    "item_id": "u-subj",
+                    "proposed_label": "Confirmed",
+                    "proposed_text": bare_phrase,
+                    "reply_quote": bare_phrase,
+                    "reason": "Model tried to confirm vague reply.",
+                }
+            ], 10
+
+    response = merge_client_reply([open_item], bare_phrase, OverconfidentLLM())
+    assert len(response.proposed_updates) == 1
+    assert response.proposed_updates[0].proposed_label == "Unclear"
+
+
+def test_partial_invalid_and_rejected_llm_output_triggers_fallback_without_duplicates() -> None:
+    items = [
+        BriefItem(
+            id="u-premium",
+            label="Unclear",
+            category="Vague term",
+            text='"premium" is subjective',
+            quote="feel premium",
+            start_offset=0,
+            end_offset=12,
+            detail_keys=["design_style"],
+        ),
+        BriefItem(
+            id="u-fast",
+            label="Unclear",
+            category="Vague term",
+            text='"fast" has no target',
+            quote="load fast",
+            start_offset=14,
+            end_offset=23,
+            detail_keys=["design_style"],
+        ),
+        BriefItem(
+            id="m-done",
+            label="Missing",
+            category="Definition of done",
+            text="Who approves the final work is not stated",
+            quote=None,
+            detail_keys=["definition_of_done"],
+        ),
+        BriefItem(
+            id="m-deadline",
+            label="Missing",
+            category="Deadline",
+            text="No deadline stated",
+            quote=None,
+            detail_keys=["deadline"],
+            temporal_role="commitment",
+        ),
+    ]
+    snapshot = copy.deepcopy(items)
+    questions = [
+        _question("q-premium", "u-premium", 'What does "premium" mean in measurable terms or concrete examples?'),
+        _question("q-fast", "u-fast", 'What does "fast" mean in measurable terms or concrete examples?'),
+        _question("q-done", "m-done", "Who approves the final work, and what counts as finished?"),
+        _question("q-deadline", "m-deadline", "What is the target calendar deadline for launch?"),
+    ]
+    reply = (
+        "1. Premium: High-quality product photography, refined typography, consistent branding and polished presentation.\n"
+        "2. Fast: Main pages should load within 2.5 seconds on a typical mobile connection.\n"
+        "3. Approval: Founder Ananya Mehta will review the completed website and provide final approval before launch.\n"
+        "4. Extra: Launch is November 20."
+    )
+
+    class PartialAndBadLLM(MockLLMClient):
+        provider_name = "test-live-provider"
+
+        def extract_reply_updates(self, open_items, wrapped_reply, sentences, questions=None):
+            return [
+                {
+                    "item_id": "u-premium",
+                    "proposed_label": "Confirmed",
+                    "proposed_text": "Product photography, refined typography, consistent branding, and polished presentation",
+                    "reply_quote": "Premium: High-quality product photography, refined typography, consistent branding and polished presentation.",
+                    "source_question_id": "q-premium",
+                    "reason": "Concrete design standards supplied by client.",
+                },
+                {
+                    "item_id": "u-premium",
+                    "proposed_label": "Confirmed",
+                    "proposed_text": "Duplicate entry should be ignored",
+                    "reply_quote": "Premium: High-quality product photography, refined typography, consistent branding and polished presentation.",
+                    "source_question_id": "q-premium",
+                    "reason": "Duplicate.",
+                },
+                {
+                    "item_id": "unknown-item-id",
+                    "proposed_label": "Confirmed",
+                    "proposed_text": "Should not be reassigned to another open item",
+                    "reply_quote": "Extra: Launch is November 20.",
+                },
+                {
+                    "item_id": "u-fast",
+                    "proposed_label": "Confirmed",
+                    "proposed_text": "Loads in 99 seconds",
+                    "reply_quote": "Fabricated quote not in reply.",
+                    "reason": "Hallucinated.",
+                },
+            ], 25
+
+    response = merge_client_reply(items, reply, PartialAndBadLLM(), questions=questions)
+
+    assert items == snapshot
+    assert response.items == snapshot
+    assert len(response.rejected_updates) == 1
+    assert response.rejected_updates[0].error_codes == ["QUOTE_NOT_FOUND"]
+
+    item_ids = [u.item_id for u in response.proposed_updates]
+    assert len(item_ids) == 3
+    assert set(item_ids) == {"u-premium", "u-fast", "m-done"}
+    assert "m-deadline" not in item_ids
+
+    by_id = {u.item_id: u for u in response.proposed_updates}
+    assert by_id["u-premium"].proposed_text == "Product photography, refined typography, consistent branding, and polished presentation"
+    assert by_id["u-premium"].proposed_label == "Confirmed"
+    assert by_id["u-premium"].source_question_id == "q-premium"
+
+    assert by_id["u-fast"].proposed_label == "Confirmed"
+    assert by_id["u-fast"].source_question_id == "q-fast"
+    assert "2.5 seconds" in by_id["u-fast"].reply_quote
+
+    assert by_id["m-done"].proposed_label == "Confirmed"
+    assert by_id["m-done"].source_question_id == "q-done"
+    assert "Ananya Mehta" in by_id["m-done"].reply_quote

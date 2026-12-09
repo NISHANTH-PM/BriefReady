@@ -15,7 +15,9 @@ BriefReady/
 │   └── workflows/
 │       └── backend-ci.yml      # Runs pytest on PRs targeting main/master
 ├── Round1/
-│   └── index.html              # Static frontend reference demo (briefreadydemo.vercel.app)
+│   ├── index.html              # Official static frontend
+│   ├── questionUtils.js        # Deterministic question selection & message building
+│   └── shareLinks.js           # WhatsApp, SMS, and Email share-link builders
 └── backend/
     ├── app/
     │   ├── main.py             # FastAPI app, CORS, IP rate limiting, API routes
