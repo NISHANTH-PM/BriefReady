@@ -391,7 +391,10 @@ def _question_is_addressed(question: QuestionItem, reply_sentence: str) -> bool:
         term = quoted_term.group(1).strip().lower()
         if term and re.search(rf"\b{re.escape(term)}\b", reply_text):
             return True
-        if term in _FAST_VAGUE_TERMS and _SPEED_METRIC_RX.search(reply_sentence):
+        if term in _FAST_VAGUE_TERMS and (
+            _SPEED_METRIC_RX.search(reply_sentence)
+            or (term in {"soon", "quick", "quickly"} and find_relative_dates(reply_sentence))
+        ):
             return True
         return False
 
@@ -402,7 +405,7 @@ def _question_is_addressed(question: QuestionItem, reply_sentence: str) -> bool:
     if re.search(r"\b(?:approv|sign[- ]?off|acceptance|finished|release-ready)\b", question_text):
         return bool(
             _DONE_RX.search(reply_sentence)
-            or re.search(r"\b(?:approves|approved|sign[- ]?off|acceptance)\b", reply_sentence, re.IGNORECASE)
+            or re.search(r"\b(?:approves?|approval|approved|sign[- ]?off|acceptance)\b", reply_sentence, re.IGNORECASE)
             or (
                 re.search(r"\b(?:who|approv)\b", question_text)
                 and _APPROVER_ROLE_LIST_RX.fullmatch(
@@ -813,7 +816,7 @@ def extract_reply_updates_with_rules(
         elif cat_lower == "definition of done":
             for s in sentence_texts:
                 if _DONE_RX.search(s) or re.search(
-                    r"\b(?:approves?|approved|sign[- ]?off|acceptance|ready when|done when)\b",
+                    r"\b(?:approves?|approval|approved|sign[- ]?off|acceptance|ready when|done when)\b",
                     s,
                     re.I,
                 ):
