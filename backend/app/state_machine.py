@@ -156,11 +156,15 @@ def run_verification_pipeline(
     fallback_reason: str | None = None
 
     t_extract = time.perf_counter()
+    tokens_used = 0
+    validation_diagnostics: list[dict[str, object]] = []
     try:
         proposed_items, tokens_used = llm_client.extract_claims(sanitised.wrapped_prompt)
+        validation_diagnostics = list(getattr(llm_client, "_last_validation_diagnostics", []))
     except Exception as exc:
         proposed_items = extract_claims_with_rules(sanitised.clean_text)
-        tokens_used = 0
+        tokens_used = int(getattr(exc, "token_usage", 0) or 0)
+        validation_diagnostics = list(getattr(exc, "diagnostics", []))
         mode = "rules_fallback"
         fallback_reason = f"{type(exc).__name__}: {str(exc)[:120]}"
         collected_errors.append("LLM_FALLBACK_TO_RULES")
@@ -327,6 +331,7 @@ def run_verification_pipeline(
         retry_rounds=retry_rounds,
         stopped_reason=stopped_reason,
         error_codes=sorted(set(collected_errors)),
+        validation_diagnostics=validation_diagnostics,
     )
 
     return VerificationRunResult(

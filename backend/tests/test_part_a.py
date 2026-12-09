@@ -77,10 +77,11 @@ def test_a1_independent_item_validation_skips_only_malformed_entries() -> None:
     raw_entries = [
         {"id": "1", "label": "Confirmed", "category": "Budget", "text": "Budget $4,500", "quote": "$4,500"},
         {"id": "2", "label": "INVALID_LABEL", "category": "Scope", "text": "Bad"},
+        {"id": 3, "label": "Unclear", "category": "Scope", "text": "Scope unclear", "quote": "site"},
     ]
     valid = OpenAICompatibleLLMClient._validate_items_independently(raw_entries)
-    assert len(valid) == 1
-    assert valid[0].id == "1"
+    assert len(valid) == 2
+    assert [item.id for item in valid] == ["llm-item-1", "llm-item-3"]
 
 
 def test_a2_fuzzy_quote_matching_trailing_punct_and_token_fallback() -> None:

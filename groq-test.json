@@ -1,0 +1,10 @@
+﻿{
+    "messages":  [
+                     {
+                         "content":  "Reply with exactly: CONNECTION_OK",
+                         "role":  "user"
+                     }
+                 ],
+    "max_completion_tokens":  50,
+    "model":  "openai/gpt-oss-20b"
+}

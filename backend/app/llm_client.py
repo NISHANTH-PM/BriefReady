@@ -23,6 +23,20 @@ NIM_DEFAULT_EXTRACTOR_MODEL = "nvidia/nemotron-3.5-lightning-30b-a3b"
 NIM_DEFAULT_CHECKER_MODEL = "nvidia/nemotron-3.5-bolt-e4b"
 
 
+class ExtractionSchemaError(ValueError):
+    """Raised when every proposed item fails schema validation, carrying diagnostics and token usage."""
+
+    def __init__(
+        self,
+        message: str,
+        diagnostics: list[dict[str, Any]] | None = None,
+        token_usage: int = 0,
+    ) -> None:
+        super().__init__(message)
+        self.diagnostics = diagnostics or []
+        self.token_usage = token_usage
+
+
 def _estimate_tokens(text: str) -> int:
     return max(1, len(text) // 4)
 
@@ -173,6 +187,7 @@ class OpenAICompatibleLLMClient(BaseLLMClient):
         self.provider_name = "openai_compatible"
         self.timeout_seconds = timeout_seconds
         self.max_http_retries = max_http_retries
+        self._last_validation_diagnostics: list[dict[str, Any]] = []
 
     def _chat(
         self,
@@ -272,18 +287,41 @@ class OpenAICompatibleLLMClient(BaseLLMClient):
             return self._parse_json_array(repaired_raw), repair_tokens
 
     @staticmethod
-    def _validate_items_independently(raw_entries: list[dict[str, Any]]) -> list[ProposedItem]:
+    def _validate_items_independently(
+        raw_entries: list[dict[str, Any]],
+        diagnostics_sink: list[dict[str, Any]] | None = None,
+    ) -> list[ProposedItem]:
         """Validate each LLM item independently so one bad entry does not discard valid items."""
         valid_items: list[ProposedItem] = []
+        diagnostics: list[dict[str, Any]] = []
         for idx, entry in enumerate(raw_entries, start=1):
             normalized = dict(entry)
-            normalized.setdefault("id", f"llm-item-{idx}")
+            normalized["id"] = f"llm-item-{idx}"
             try:
                 valid_items.append(ProposedItem.model_validate(normalized))
-            except ValidationError:
+            except ValidationError as exc:
+                diagnostics.append(
+                    {
+                        "index": idx,
+                        "id": normalized.get("id") if isinstance(normalized.get("id"), str) else f"llm-item-{idx}",
+                        "errors": [
+                            {
+                                "field": ".".join(str(part) for part in error.get("loc", [])),
+                                "type": error.get("type", ""),
+                                "reason": error.get("msg", ""),
+                            }
+                            for error in exc.errors()
+                        ],
+                    }
+                )
                 continue
+        if diagnostics_sink is not None:
+            diagnostics_sink.extend(diagnostics)
         if raw_entries and not valid_items:
-            raise ValueError("All LLM-proposed items failed schema validation.")
+            raise ExtractionSchemaError(
+                "All LLM-proposed items failed schema validation.",
+                diagnostics=diagnostics,
+            )
         return valid_items
 
     def extract_claims(self, wrapped_prompt: str) -> tuple[list[ProposedItem], int]:
@@ -307,7 +345,13 @@ class OpenAICompatibleLLMClient(BaseLLMClient):
             max_tokens=1500,
         )
         entries, repair_tokens = self._parse_with_repair(raw, self.extractor_model)
-        items = self._validate_items_independently(entries)
+        diagnostics: list[dict[str, Any]] = []
+        try:
+            items = self._validate_items_independently(entries, diagnostics_sink=diagnostics)
+        except ExtractionSchemaError as exc:
+            exc.token_usage = tokens + repair_tokens
+            raise
+        self._last_validation_diagnostics = diagnostics
         return items, tokens + repair_tokens
 
     def retry_failed_items(
@@ -346,7 +390,13 @@ class OpenAICompatibleLLMClient(BaseLLMClient):
             max_tokens=1000,
         )
         entries, repair_tokens = self._parse_with_repair(raw, self.extractor_model)
-        items = self._validate_items_independently(entries)
+        diagnostics: list[dict[str, Any]] = []
+        try:
+            items = self._validate_items_independently(entries, diagnostics_sink=diagnostics)
+        except ExtractionSchemaError as exc:
+            exc.token_usage = tokens + repair_tokens
+            raise
+        self._last_validation_diagnostics = diagnostics
         return items, tokens + repair_tokens
 
     def check_claim(self, quote: str, claim: str) -> tuple[bool, int]:

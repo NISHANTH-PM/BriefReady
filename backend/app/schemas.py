@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Literal
+from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
@@ -184,6 +184,7 @@ class AnalyzeMeta(BaseModel):
     checker_model: str = ""
     fallback_reason: str | None = None
     project_type: str = "website"
+    validation_diagnostics: list[dict[str, Any]] = Field(default_factory=list)
 
 
 class PipelineTelemetry(BaseModel):
@@ -195,6 +196,7 @@ class PipelineTelemetry(BaseModel):
     retry_rounds: int = 0
     stopped_reason: str = "all_passed"
     error_codes: list[str] = Field(default_factory=list)
+    validation_diagnostics: list[dict[str, Any]] = Field(default_factory=list)
 
 
 class AnalyzeResponse(BaseModel):

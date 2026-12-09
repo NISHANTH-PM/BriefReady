@@ -228,6 +228,7 @@ def analyze_request(
             "retry_rounds": verification.telemetry.retry_rounds,
             "stopped_reason": verification.telemetry.stopped_reason,
             "error_codes": verification.telemetry.error_codes,
+            "validation_diagnostics": verification.telemetry.validation_diagnostics,
             "metrics": gap_result.metrics.model_dump(),
         }
     )
@@ -239,6 +240,7 @@ def analyze_request(
         checker_model=llm_client.checker_model,
         fallback_reason=verification.fallback_reason,
         project_type=gap_result.project_type,
+        validation_diagnostics=verification.telemetry.validation_diagnostics,
     )
 
     return AnalyzeResponse(

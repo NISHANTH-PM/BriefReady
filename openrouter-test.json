@@ -1,0 +1,10 @@
+﻿{
+    "messages":  [
+                     {
+                         "content":  "Reply with exactly: CONNECTION_OK",
+                         "role":  "user"
+                     }
+                 ],
+    "model":  "nvidia/nemotron-3.5-lightning",
+    "max_tokens":  20
+}
