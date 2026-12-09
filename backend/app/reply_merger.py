@@ -118,6 +118,12 @@ def merge_client_reply(
             questions=question_snapshot,
         )
     except Exception:
+        raw_proposals = []
+
+    # An empty JSON array is a valid LLM response, not an exception. Still run the
+    # deterministic matcher so a model that abstains does not silently discard
+    # every answer. The same quote/provenance/validation gates below apply.
+    if not raw_proposals:
         raw_proposals = extract_reply_updates_with_rules(
             open_items, sentences, question_snapshot
         )
