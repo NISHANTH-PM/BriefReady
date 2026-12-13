@@ -136,52 +136,56 @@ backend:
   "rewrites": [
     {
       "source": "/api/:path*",
-      "destination": "https://briefready-kdrjqp5sh-nishanth-pm.vercel.app/api/:path*"
+      "destination": "https://briefready-api-one.vercel.app/api/:path*"
     }
   ]
 }
 ```
 
-The same config is committed at both `vercel.json` (repo root) and
-`Round1/vercel.json`. Vercel reads exactly **one** config, from the project's
-configured **Root Directory**:
-
-- Root Directory = `Round1` → `Round1/vercel.json` applies (root file is inert).
-- Root Directory = repo root (with Output Directory `Round1`) → `vercel.json` applies.
-
-Keeping both identical means the rewrite takes effect whichever root is set.
+The project (`brief_ready_demo`, scope `nishanth-pm`) is configured with
+**Root Directory = `Round1`** and **Production Branch = `master`**. Vercel reads
+exactly one config from the Root Directory, so `Round1/vercel.json` is the active
+file; the identical repo-root `vercel.json` is kept as a fallback. Because the
+production branch is `master`, pushes to feature branches only build protected
+Previews — update `https://briefreadydemo.vercel.app` via `vercel deploy --prod`
+or by merging to `master`.
 
 > [!IMPORTANT]
-> `briefready-kdrjqp5sh-nishanth-pm.vercel.app` is the currently verified
-> deployment of **this** backend (its `/api/health` returns the exact
-> `HealthResponse` fields: `mock_llm`, `provider`, `extractor_model`, ...).
-> Vercel deployment URLs are tied to a single deployment. For long-lived
-> production, assign the backend project a stable production domain in the
-> Vercel dashboard (Settings → Domains) and replace `destination` in both
-> `vercel.json` files with that domain's `/api/:path*`.
+> The destination is `https://briefready-api-one.vercel.app`, the stable
+> production alias of the `briefready-api` project. Its `/api/health` returns
+> the exact `HealthResponse` fields (`mock_llm`, `provider`,
+> `extractor_model`, ...), so it is the correct backend for **this** repo.
 >
-> Do **not** point the rewrite at `https://briefready.vercel.app`,
-> `https://briefready-backend.vercel.app`, or `https://briefready-api.vercel.app`;
-> those are different services with incompatible health payloads.
+> Several similarly named hosts are **not** this backend — do not use them:
+> `https://briefready.vercel.app` (a Gemini service),
+> `https://briefready-api.vercel.app` (returns only `{"status":"ok"}`), and
+> `https://briefready-kdrjqp5sh-nishanth-pm.vercel.app` (an ephemeral,
+> protected deployment URL).
 
-### Manual Vercel steps
+### Deploying to production
 
-1. In the frontend project: Settings → Build & Development → confirm **Root
-   Directory** is either `Round1` or the repo root (with **Output Directory**
-   `Round1`).
-2. Commit and push the `vercel.json` matching that Root Directory (both are
-   already present, so a normal push covers either case).
-3. Redeploy (push, or Deployments → Redeploy).
-4. Confirm the rewrite is live:
-   ```powershell
-   curl.exe -s https://briefreadydemo.vercel.app/api/health
-   ```
-   It must return the FastAPI JSON with `"status":"ok"` and a `provider` field
-   (not a 404 page, not the `gemini`/`phase`/`{"status":"ok"}` payloads of the
-   unrelated services above).
-5. Confirm the backend allows the frontend origin. The default CORS regex
-   already allows `https://*.vercel.app`, so no `ALLOWED_ORIGINS` change is
-   needed for `https://briefreadydemo.vercel.app`.
+The project is `brief_ready_demo` under the `nishanth-pm` scope, with Root
+Directory `Round1` and Production Branch `master`.
+
+- **Dashboard:** Deployments → open the build → **Promote to Production**.
+- **CLI:** because Root Directory is `Round1`, a CLI deploy must upload a tree
+  that contains a `Round1/` folder (a plain `vercel deploy` from inside
+  `Round1/` fails with *"The specified Root Directory \"Round1\" does not
+  exist"*). Deploy from a staging folder or the repo root after `vercel link`:
+  ```powershell
+  npx vercel@latest link --yes --project brief_ready_demo --scope nishanth-pm
+  npx vercel@latest deploy --prod --yes --scope nishanth-pm
+  ```
+  `Round1/.vercelignore` keeps submission PDFs and `.env*` out of the upload so
+  a CLI deploy does not publish local secrets or documents.
+
+Verify:
+```powershell
+curl.exe -s https://briefreadydemo.vercel.app/api/health
+```
+It must return the FastAPI JSON with `"status":"ok"` and a `provider` field.
+No `ALLOWED_ORIGINS` change is needed — the backend CORS regex already allows
+`https://*.vercel.app`.
 
 ---
 
@@ -195,7 +199,7 @@ origin (exercising the rewrite) or directly against a backend origin.
 python scripts/smoke_test.py --base-url https://briefreadydemo.vercel.app
 
 # Backend only, skipping the paid /api/analyze LLM call
-python scripts/smoke_test.py --base-url https://briefready-kdrjqp5sh-nishanth-pm.vercel.app --skip-analyze --require-llm
+python scripts/smoke_test.py --base-url https://briefready-api-one.vercel.app --skip-analyze --require-llm
 
 # Local mock-mode backend
 python scripts/smoke_test.py --base-url http://127.0.0.1:8000
