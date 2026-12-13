@@ -2,15 +2,16 @@
 
 from __future__ import annotations
 
-from app.gap_finder import load_gap_taxonomy
+from app.gap_finder import get_taxonomy_for_project_type
 from app.schemas import (
     BriefField,
     BriefItem,
     ChecklistItem,
     ContradictionFlag,
+    Guidance,
     QuestionItem,
 )
-from app.validators import find_relative_dates, find_vague_terms
+from app.validators import find_relative_dates, find_vague_terms, is_deadline_evidence, is_temporal_item
 
 TBC_DEFAULT = "To be confirmed"
 
@@ -39,6 +40,8 @@ def build_brief_fields(items: list[BriefItem]) -> dict[str, BriefField]:
             if item.label == "Confirmed"
             and (bool(detail_keys.intersection(item.detail_keys)) or item.category.lower() in aliases_lower)
         ]
+        if key == "deadline":
+            confirmed_items = [item for item in confirmed_items if is_deadline_evidence(item)]
         if confirmed_items:
             value = "; ".join(
                 f'"{item.reply_quote}" (client reply)' if item.reply_quote else item.text
@@ -64,9 +67,9 @@ def build_brief_fields(items: list[BriefItem]) -> dict[str, BriefField]:
     return fields
 
 
-def build_checklist(items: list[BriefItem]) -> list[ChecklistItem]:
+def build_checklist(items: list[BriefItem], project_type: str = "website") -> list[ChecklistItem]:
     """Build deterministic taxonomy checklist entries reflecting Confirmed/Unclear/Missing state."""
-    taxonomy = load_gap_taxonomy()
+    taxonomy = get_taxonomy_for_project_type(project_type)
     checklist: list[ChecklistItem] = []
 
     for entry in taxonomy:
@@ -77,6 +80,13 @@ def build_checklist(items: list[BriefItem]) -> list[ChecklistItem]:
             for item in items
             if key in item.detail_keys or item.category.lower() in aliases_lower
         ]
+        if key == "deadline":
+            matching = [
+                item
+                for item in matching
+                if item.label == "Missing"
+                or (item.temporal_role == "commitment" and (item.label != "Confirmed" or is_deadline_evidence(item)))
+            ]
 
         confirmed = [i for i in matching if i.label == "Confirmed"]
         unclear = [i for i in matching if i.label == "Unclear"]
@@ -119,9 +129,10 @@ def build_checklist(items: list[BriefItem]) -> list[ChecklistItem]:
 def build_questions(
     items: list[BriefItem],
     contradictions: list[ContradictionFlag] | None = None,
+    project_type: str = "website",
 ) -> list[QuestionItem]:
     """Generate and rank neutral clarification questions ('must' before 'nice')."""
-    taxonomy_by_key = {entry["key"]: entry for entry in load_gap_taxonomy()}
+    taxonomy_by_key = {entry["key"]: entry for entry in get_taxonomy_for_project_type(project_type)}
     taxonomy_by_cat = {
         alias.lower(): entry
         for entry in taxonomy_by_key.values()
@@ -158,6 +169,9 @@ def build_questions(
                     why="Not stated in the client request",
                 )
             )
+            continue
+
+        if is_temporal_item(item) and item.temporal_role not in {"commitment"}:
             continue
 
         # Unclear item
@@ -230,3 +244,46 @@ def build_questions(
         )
 
     return sorted(questions, key=lambda q: 0 if q.priority == "must" else 1)
+
+
+def build_guidance(
+    items: list[BriefItem],
+    questions: list[QuestionItem],
+    contradictions: list[ContradictionFlag] | None = None,
+) -> Guidance:
+    """Compute code-driven next-best-action guidance for the user."""
+    contradiction_list = contradictions or []
+    must_questions = [q for q in questions if q.priority == "must" and q.status == "open"]
+    must_ask_remaining = len(must_questions)
+    ready_to_send = must_ask_remaining == 0 and len(contradiction_list) == 0
+
+    priority_order: list[str] = []
+    seen: set[str] = set()
+    for q in questions:
+        if q.linked_item_id and q.linked_item_id not in seen:
+            seen.add(q.linked_item_id)
+            priority_order.append(q.linked_item_id)
+
+    if len(contradiction_list) > 0:
+        stage_hint = "resolve_contradictions"
+        next_action = (
+            f"Resolve {len(contradiction_list)} contradiction(s) and "
+            f"{must_ask_remaining} must-ask item(s) before sending."
+        )
+    elif must_ask_remaining > 0:
+        stage_hint = "clarify_must_haves"
+        next_action = f"Review or send {must_ask_remaining} must-ask question(s) to the client."
+    elif any(i.label != "Confirmed" for i in items):
+        stage_hint = "review_optional"
+        next_action = "All must-haves confirmed. Copy brief or ask optional questions."
+    else:
+        stage_hint = "ready"
+        next_action = "Your brief is ready to copy and send to the client."
+
+    return Guidance(
+        stage_hint=stage_hint,
+        next_action=next_action,
+        must_ask_remaining=must_ask_remaining,
+        ready_to_send=ready_to_send,
+        priority_order=priority_order,
+    )

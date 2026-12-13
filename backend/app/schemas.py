@@ -2,11 +2,12 @@
 
 from __future__ import annotations
 
-from typing import Literal
+from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 Label = Literal["Confirmed", "Unclear", "Missing"]
+TemporalRole = Literal["commitment", "reference", "format", "historical", "other"]
 Priority = Literal["must", "nice"]
 QuestionStatus = Literal["open", "answered", "dismissed"]
 ChecklistStatus = Literal["confirmed", "unclear", "missing"]
@@ -17,6 +18,8 @@ ErrorCode = Literal[
     "VAGUE_TERM_CONFIRMED",
     "CLAIM_NOT_SUPPORTED",
     "MISSING_HAS_QUOTE",
+    "MISSING_TEMPORAL_ROLE",
+    "INVALID_TEMPORAL_ROLE",
 ]
 
 
@@ -45,6 +48,7 @@ class ProposedItem(BaseModel):
     quote: str | None = None
     reason: str = ""
     detail_keys: list[str] = Field(default_factory=list)
+    temporal_role: TemporalRole | None = None
 
 
 class ValidationResult(BaseModel):
@@ -57,6 +61,7 @@ class ValidationResult(BaseModel):
     end_offset: int | None = None
     enforced_label: Label
     reason: str = ""
+    temporal_role: TemporalRole | None = None
 
 
 class BriefItem(BaseModel):
@@ -71,8 +76,10 @@ class BriefItem(BaseModel):
     end_offset: int | None = None
     reason: str = ""
     detail_keys: list[str] = Field(default_factory=list)
+    temporal_role: TemporalRole | None = None
     downgraded: bool = False
     reply_quote: str | None = None
+    confidence: float = 1.0
 
 
 class RejectedClaim(BaseModel):
@@ -146,6 +153,38 @@ class Metrics(BaseModel):
     rejected_count: int = 0
     retry_rounds: int = 0
     contradiction_count: int = 0
+    quote_verification_rate: float = 0.0
+    readiness_band: str = "needs_clarification"
+
+
+class ClientMessages(BaseModel):
+    """Channel-formatted client messages built strictly from Confirmed items."""
+
+    whatsapp: str
+    sms: str
+    email: str
+
+
+class Guidance(BaseModel):
+    """Code-computed next-best-action guidance for the user."""
+
+    stage_hint: str
+    next_action: str
+    must_ask_remaining: int
+    ready_to_send: bool
+    priority_order: list[str] = Field(default_factory=list)
+
+
+class AnalyzeMeta(BaseModel):
+    """Execution mode and provider metadata."""
+
+    mode: Literal["llm", "rules_fallback", "mock"] = "mock"
+    provider: str = "mock"
+    extractor_model: str = ""
+    checker_model: str = ""
+    fallback_reason: str | None = None
+    project_type: str = "website"
+    validation_diagnostics: list[dict[str, Any]] = Field(default_factory=list)
 
 
 class PipelineTelemetry(BaseModel):
@@ -157,6 +196,7 @@ class PipelineTelemetry(BaseModel):
     retry_rounds: int = 0
     stopped_reason: str = "all_passed"
     error_codes: list[str] = Field(default_factory=list)
+    validation_diagnostics: list[dict[str, Any]] = Field(default_factory=list)
 
 
 class AnalyzeResponse(BaseModel):
@@ -169,6 +209,10 @@ class AnalyzeResponse(BaseModel):
     checklist: list[ChecklistItem]
     contradictions: list[ContradictionFlag] = Field(default_factory=list)
     metrics: Metrics
+    messages: ClientMessages | None = None
+    guidance: Guidance | None = None
+    meta: AnalyzeMeta | None = None
+    project_type: str = "website"
 
 
 class MergeReplyRequest(BaseModel):
@@ -177,6 +221,7 @@ class MergeReplyRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     items: list[BriefItem]
+    questions: list[QuestionItem] = Field(default_factory=list)
     reply: str = Field(..., min_length=1, description="Client reply text (max 8,000 chars).")
 
     @field_validator("reply")
@@ -207,6 +252,8 @@ class ProposedUpdate(BaseModel):
     reply_quote: str
     start_offset: int
     end_offset: int
+    temporal_role: TemporalRole | None = None
+    source_question_id: str | None = None
     verified: bool = True
     reason: str
 
@@ -230,3 +277,6 @@ class HealthResponse(BaseModel):
     checker_model: str
     max_retry_rounds: int
     version: str = "0.1.0"
+    fallback_available: bool = True
+    fallback_mode: str = "rules_fallback"
+    llm_configured: bool = False

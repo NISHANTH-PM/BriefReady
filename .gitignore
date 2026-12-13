@@ -3,6 +3,7 @@ BriefReady_Round1_Submission.pdf
 BriefReady_Problem_Statement.docx.pdf
 node_modules/
 dist/
+.vercel/
 *.tsbuildinfo
 
 # Secrets & environment
@@ -17,3 +18,4 @@ __pycache__/
 .pytest_cache/
 .coverage
 htmlcov/
+*.zip

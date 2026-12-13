@@ -1,5 +1,5 @@
 {
-  "version": "1.0",
+  "version": "1.1",
   "subjective_terms": [
     "modern",
     "fast",
@@ -27,7 +27,15 @@
     "reasonable",
     "flexible",
     "basic",
-    "easy"
+    "easy",
+    "cool",
+    "good",
+    "awesome",
+    "catchy",
+    "engaging",
+    "pop",
+    "thoda",
+    "simple sa"
   ],
   "timeline_terms": [
     "soon",
@@ -37,7 +45,8 @@
     "urgent",
     "immediately",
     "shortly",
-    "eventually"
+    "eventually",
+    "jaldi"
   ],
   "relative_date_patterns": [
     "\\b(?:next|this|coming)\\s+(?:Mon|Tues|Wednes|Thurs|Fri|Satur|Sun)day\\b",

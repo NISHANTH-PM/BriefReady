@@ -1,0 +1,9 @@
+# Deploy only the static app. Never upload local secrets or submission documents.
+.env
+.env.*
+.vercel
+.vercelignore
+.gitignore
+BriefReady_Round1_Submission.docx
+BriefReady_Round1_Submission.pdf
+BriefReady_Problem_Statement.docx.pdf

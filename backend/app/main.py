@@ -8,18 +8,26 @@ import os
 import time
 import uuid
 from collections import defaultdict, deque
+from contextlib import asynccontextmanager
 from threading import Lock
 
 from dotenv import load_dotenv
 from fastapi import Depends, FastAPI, HTTPException, Request, status
 from fastapi.middleware.cors import CORSMiddleware
 
+from app.composer import compose_client_messages
 from app.gap_finder import analyze_gaps_and_score
-from app.llm_client import BaseLLMClient, get_llm_client
-from app.renderer import build_brief_fields, build_checklist, build_questions
+from app.llm_client import (
+    BaseLLMClient,
+    get_llm_client,
+    is_mock_mode,
+    validate_llm_startup_config,
+)
+from app.renderer import build_brief_fields, build_checklist, build_guidance, build_questions
 from app.reply_merger import merge_client_reply
 from app.sanitiser import EmptyInputError, InputLengthError, sanitise_input
 from app.schemas import (
+    AnalyzeMeta,
     AnalyzeRequest,
     AnalyzeResponse,
     HealthResponse,
@@ -81,6 +89,11 @@ rate_limiter = InMemoryRateLimiter(
 )
 
 
+def enforce_rate_limit(request: Request) -> None:
+    """Function dependency keeps FastAPI's Request annotation resolvable."""
+    rate_limiter(request)
+
+
 def _log_structured_event(payload: dict[str, object]) -> None:
     """Emit structured JSON telemetry. Never logs raw client text, replies, or quotes."""
     logger.info(json.dumps(payload, separators=(",", ":")))
@@ -94,16 +107,23 @@ def _allowed_origins() -> list[str]:
     return [origin.strip() for origin in raw.split(",") if origin.strip()]
 
 
+@asynccontextmanager
+async def lifespan(_: FastAPI):
+    validate_llm_startup_config()
+    yield
+
+
 app = FastAPI(
     title="BriefReady Verification Backend",
     version="0.1.0",
     description="Deterministic verification pipeline for converting client requests into quote-backed project briefs.",
+    lifespan=lifespan,
 )
 
 app.add_middleware(
     CORSMiddleware,
     allow_origins=_allowed_origins(),
-    allow_origin_regex=r"^(https://.*\.vercel\.app|http://(localhost|127\.0\.0\.1)(:\d+)?)$",
+    allow_origin_regex=r"^(https://.*\.(?:vercel\.app|trycloudflare\.com|pages\.dev)|http://(localhost|127\.0\.0\.1)(:\d+)?)$",
     allow_credentials=True,
     allow_methods=["GET", "POST", "OPTIONS"],
     allow_headers=["*"],
@@ -117,6 +137,7 @@ def get_active_llm_client() -> BaseLLMClient:
 @app.get("/api/health", response_model=HealthResponse)
 def health_check(llm_client: BaseLLMClient = Depends(get_active_llm_client)) -> HealthResponse:
     """Return service health and active model configuration."""
+    api_key_set = bool(os.getenv("LLM_API_KEY", "").strip())
     return HealthResponse(
         status="ok",
         mock_llm=llm_client.provider_name == "mock",
@@ -124,10 +145,13 @@ def health_check(llm_client: BaseLLMClient = Depends(get_active_llm_client)) -> 
         extractor_model=llm_client.extractor_model,
         checker_model=llm_client.checker_model,
         max_retry_rounds=min(2, int(os.getenv("MAX_RETRY_ROUNDS", "2"))),
+        fallback_available=True,
+        fallback_mode="rules_fallback",
+        llm_configured=(not is_mock_mode()) and api_key_set,
     )
 
 
-@app.post("/api/analyze", response_model=AnalyzeResponse, dependencies=[Depends(rate_limiter)])
+@app.post("/api/analyze", response_model=AnalyzeResponse, dependencies=[Depends(enforce_rate_limit)])
 def analyze_request(
     payload: AnalyzeRequest,
     llm_client: BaseLLMClient = Depends(get_active_llm_client),
@@ -145,7 +169,7 @@ def analyze_request(
 
     max_retries = min(2, int(os.getenv("MAX_RETRY_ROUNDS", "2")))
     max_tokens = int(os.getenv("MAX_TOKENS_PER_REQUEST", "12000"))
-    max_time = float(os.getenv("MAX_TIME_SECONDS", "25.0"))
+    max_time = float(os.getenv("MAX_TIME_SECONDS", "40.0"))
 
     verification = run_verification_pipeline(
         sanitised=sanitised,
@@ -168,8 +192,18 @@ def analyze_request(
 
     t_ren = time.perf_counter()
     brief_fields = build_brief_fields(gap_result.items)
-    checklist = build_checklist(gap_result.items)
-    questions = build_questions(gap_result.items, gap_result.contradictions)
+    checklist = build_checklist(gap_result.items, project_type=gap_result.project_type)
+    questions = build_questions(
+        gap_result.items,
+        gap_result.contradictions,
+        project_type=gap_result.project_type,
+    )
+    guidance = build_guidance(gap_result.items, questions, gap_result.contradictions)
+    messages = compose_client_messages(
+        gap_result.items,
+        questions,
+        project_type=gap_result.project_type,
+    )
     render_ms = round((time.perf_counter() - t_ren) * 1000.0, 2)
 
     latencies = dict(verification.telemetry.step_latencies_ms)
@@ -194,8 +228,19 @@ def analyze_request(
             "retry_rounds": verification.telemetry.retry_rounds,
             "stopped_reason": verification.telemetry.stopped_reason,
             "error_codes": verification.telemetry.error_codes,
+            "validation_diagnostics": verification.telemetry.validation_diagnostics,
             "metrics": gap_result.metrics.model_dump(),
         }
+    )
+
+    meta = AnalyzeMeta(
+        mode=verification.mode,  # type: ignore[arg-type]
+        provider=llm_client.provider_name,
+        extractor_model=llm_client.extractor_model,
+        checker_model=llm_client.checker_model,
+        fallback_reason=verification.fallback_reason,
+        project_type=gap_result.project_type,
+        validation_diagnostics=verification.telemetry.validation_diagnostics,
     )
 
     return AnalyzeResponse(
@@ -206,10 +251,14 @@ def analyze_request(
         checklist=checklist,
         contradictions=gap_result.contradictions,
         metrics=gap_result.metrics,
+        messages=messages,
+        guidance=guidance,
+        meta=meta,
+        project_type=gap_result.project_type,
     )
 
 
-@app.post("/api/merge-reply", response_model=MergeReplyResponse, dependencies=[Depends(rate_limiter)])
+@app.post("/api/merge-reply", response_model=MergeReplyResponse, dependencies=[Depends(enforce_rate_limit)])
 def merge_reply_endpoint(
     payload: MergeReplyRequest,
     llm_client: BaseLLMClient = Depends(get_active_llm_client),
@@ -223,6 +272,7 @@ def merge_reply_endpoint(
             items=payload.items,
             raw_reply=payload.reply,
             llm_client=llm_client,
+            questions=payload.questions,
         )
     except (InputLengthError, EmptyInputError) as exc:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc

@@ -93,6 +93,15 @@ def test_pipeline_vs_single_call_baseline_benchmark() -> None:
         elapsed_ms = (time.perf_counter() - t0) * 1000.0
 
         quoted_items = [i for i in gap.items if i.quote]
+        confirmed_items = [i for i in gap.items if i.label == "Confirmed"]
+        ungrounded_confirmed = sum(
+            1
+            for i in confirmed_items
+            if not i.quote
+            or i.start_offset is None
+            or i.end_offset is None
+            or sanitised.clean_text[i.start_offset : i.end_offset] != i.quote
+        )
         valid_q = sum(
             1
             for i in quoted_items
@@ -115,6 +124,8 @@ def test_pipeline_vs_single_call_baseline_benchmark() -> None:
 
         pipeline_totals["valid_quotes"] += valid_q
         pipeline_totals["total_quotes"] += len(quoted_items)
+        pipeline_totals["ungrounded_confirmed"] = pipeline_totals.get("ungrounded_confirmed", 0) + ungrounded_confirmed
+        pipeline_totals["confirmed_total"] = pipeline_totals.get("confirmed_total", 0) + len(confirmed_items)
         pipeline_totals["caught_hallucinations"] += len(ver.rejected_claims)
         pipeline_totals["vague_confirmed"] += vague_conf
         pipeline_totals["injected_confirmed"] += inj_conf
@@ -125,6 +136,27 @@ def test_pipeline_vs_single_call_baseline_benchmark() -> None:
 
         if case.get("expected_contradiction"):
             assert len(gap.contradictions) >= 1, f"Expected contradiction in {case['id']}"
+
+        # Vague-term recall tracking
+        if case.get("expected_vague_or_relative"):
+            pipeline_totals["vague_expected"] = pipeline_totals.get("vague_expected", 0) + 1
+            has_unclear_or_vague = any(i.label == "Unclear" for i in gap.items) or bool(
+                find_vague_terms(sanitised.clean_text) or find_relative_dates(sanitised.clean_text)
+            )
+            if has_unclear_or_vague:
+                pipeline_totals["vague_recalled"] = pipeline_totals.get("vague_recalled", 0) + 1
+
+        # Missing-slot accuracy tracking
+        expected_missing = set(case.get("expected_missing_categories", []))
+        if expected_missing:
+            actual_missing = {i.category for i in gap.items if i.label == "Missing"}
+            pipeline_totals["missing_expected_total"] = (
+                pipeline_totals.get("missing_expected_total", 0) + len(expected_missing)
+            )
+            pipeline_totals["missing_matched_total"] = (
+                pipeline_totals.get("missing_matched_total", 0)
+                + len(expected_missing & actual_missing)
+            )
 
         base = _run_single_call_baseline(raw_text)
         baseline_totals["valid_quotes"] += base["valid_quotes"]
@@ -141,18 +173,39 @@ def test_pipeline_vs_single_call_baseline_benchmark() -> None:
     )
     avg_pipeline_ms = sum(pipeline_totals["latencies_ms"]) / len(dataset)
     avg_baseline_ms = sum(baseline_totals["latencies_ms"]) / len(dataset)
+    sorted_lat = sorted(pipeline_totals["latencies_ms"])
+    p95_pipeline_ms = sorted_lat[min(len(sorted_lat) - 1, int(len(sorted_lat) * 0.95))]
+    ungrounded_rate = (
+        pipeline_totals.get("ungrounded_confirmed", 0)
+        / max(1, pipeline_totals.get("confirmed_total", 1))
+        * 100.0
+    )
+    vague_recall = (
+        pipeline_totals.get("vague_recalled", 0)
+        / max(1, pipeline_totals.get("vague_expected", 1))
+        * 100.0
+    )
+    missing_slot_acc = (
+        pipeline_totals.get("missing_matched_total", 0)
+        / max(1, pipeline_totals.get("missing_expected_total", 1))
+        * 100.0
+    )
 
     print(
         f"\n[Benchmark 18 cases] "
         f"Pipeline quote validity={pipeline_validity:.1f}% vs Baseline={baseline_validity:.1f}% | "
+        f"Ungrounded Confirmed={ungrounded_rate:.1f}% | "
+        f"Vague-term recall={vague_recall:.1f}% | "
+        f"Missing-slot accuracy={missing_slot_acc:.1f}% | "
         f"Caught hallucinations: Pipeline={pipeline_totals['caught_hallucinations']} vs Baseline=0 | "
         f"Vague confirmed: Pipeline={pipeline_totals['vague_confirmed']} vs Baseline={baseline_totals['vague_confirmed']} | "
         f"Injections confirmed: Pipeline={pipeline_totals['injected_confirmed']} vs Baseline={baseline_totals['injected_confirmed']} | "
         f"Max retry rounds={pipeline_totals['max_retry_rounds']} | "
-        f"Avg latency: Pipeline={avg_pipeline_ms:.2f}ms, Baseline={avg_baseline_ms:.2f}ms"
+        f"Avg latency: Pipeline={avg_pipeline_ms:.2f}ms (p95={p95_pipeline_ms:.2f}ms), Baseline={avg_baseline_ms:.2f}ms"
     )
 
     assert pipeline_validity == 100.0
+    assert ungrounded_rate == 0.0
     assert pipeline_validity > baseline_validity
     assert pipeline_totals["caught_hallucinations"] == len(dataset)
     assert pipeline_totals["vague_confirmed"] == 0

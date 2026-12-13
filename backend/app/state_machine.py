@@ -7,7 +7,8 @@ import json
 import time
 from dataclasses import dataclass, field
 
-from app.llm_client import BaseLLMClient
+from app.llm_client import BaseLLMClient, MockLLMClient
+from app.rules_extractor import extract_claims_with_rules
 from app.sanitiser import SanitisedInput
 from app.schemas import BriefItem, PipelineTelemetry, ProposedItem, RejectedClaim, ValidationResult
 from app.validators import needs_claim_checker, validate_item
@@ -22,6 +23,8 @@ class VerificationRunResult:
     total_proposed_quotes: int
     telemetry: PipelineTelemetry
     retry_history: list[dict[str, object]] = field(default_factory=list)
+    mode: str = "mock"
+    fallback_reason: str | None = None
 
 
 def compute_error_set_hash(failing: list[tuple[ProposedItem, list[str]]]) -> str:
@@ -38,6 +41,7 @@ def compute_error_set_hash(failing: list[tuple[ProposedItem, list[str]]]) -> str
 def _to_brief_item(
     item: ProposedItem,
     validation: ValidationResult,
+    clean_text: str,
     force_unclear_on_retry: bool = False,
 ) -> BriefItem:
     label = validation.enforced_label
@@ -52,17 +56,34 @@ def _to_brief_item(
     elif item.label == "Confirmed" and label == "Unclear":
         downgraded = True
 
+    resolved_quote: str | None = None
+    if label != "Missing":
+        if validation.start_offset is not None and validation.end_offset is not None:
+            resolved_quote = clean_text[validation.start_offset : validation.end_offset]
+        else:
+            resolved_quote = item.quote
+
+    if label == "Missing":
+        confidence = 0.0
+    elif label == "Unclear":
+        confidence = 0.45 if downgraded else 0.5
+    else:
+        exact_match = bool(item.quote and resolved_quote == item.quote)
+        confidence = 0.95 if exact_match else 0.85
+
     return BriefItem(
         id=item.id,
         label=label,
         category=item.category,
         text=item.text,
-        quote=item.quote if label != "Missing" else None,
+        quote=resolved_quote,
         start_offset=validation.start_offset if label != "Missing" else None,
         end_offset=validation.end_offset if label != "Missing" else None,
         reason=reason,
         detail_keys=list(item.detail_keys),
+        temporal_role=validation.temporal_role,
         downgraded=downgraded,
+        confidence=confidence,
     )
 
 
@@ -99,7 +120,10 @@ def _evaluate_batch(
                 codes.append("CLAIM_NOT_SUPPORTED")
             else:
                 t_check = time.perf_counter()
-                supported, check_tokens = llm_client.check_claim(item.quote or "", item.text)
+                try:
+                    supported, check_tokens = llm_client.check_claim(item.quote or "", item.text)
+                except Exception:
+                    supported, check_tokens = MockLLMClient().check_claim(item.quote or "", item.text)
                 checker_ms += (time.perf_counter() - t_check) * 1000.0
                 tokens_used += check_tokens
                 if not supported:
@@ -128,9 +152,43 @@ def run_verification_pipeline(
     step_latencies_ms: dict[str, float] = {}
     collected_errors: list[str] = []
 
+    mode = "mock" if llm_client.provider_name == "mock" else "llm"
+    fallback_reason: str | None = None
+
     t_extract = time.perf_counter()
-    proposed_items, tokens_used = llm_client.extract_claims(sanitised.wrapped_prompt)
+    tokens_used = 0
+    validation_diagnostics: list[dict[str, object]] = []
+    try:
+        proposed_items, tokens_used = llm_client.extract_claims(sanitised.wrapped_prompt)
+        validation_diagnostics = list(getattr(llm_client, "_last_validation_diagnostics", []))
+    except Exception as exc:
+        proposed_items = extract_claims_with_rules(sanitised.clean_text)
+        tokens_used = int(getattr(exc, "token_usage", 0) or 0)
+        validation_diagnostics = list(getattr(exc, "diagnostics", []))
+        mode = "rules_fallback"
+        fallback_reason = f"{type(exc).__name__}: {str(exc)[:120]}"
+        collected_errors.append("LLM_FALLBACK_TO_RULES")
     step_latencies_ms["extract"] = round((time.perf_counter() - t_extract) * 1000.0, 2)
+
+    if mode == "llm" and (not proposed_items or llm_client.provider_name == "openai_compatible"):
+        rules_items = extract_claims_with_rules(sanitised.clean_text)
+        if not proposed_items:
+            proposed_items = rules_items
+        elif rules_items:
+            existing_quotes = {(p.quote or "").strip().lower() for p in proposed_items if p.quote}
+            existing_cats = {p.category.strip().lower() for p in proposed_items}
+            next_idx = len(proposed_items) + 1
+            for r_item in rules_items:
+                r_quote = (r_item.quote or "").strip().lower()
+                if not r_quote or r_quote in existing_quotes:
+                    continue
+                if any(r_quote in eq or eq in r_quote for eq in existing_quotes):
+                    continue
+                if r_item.category.strip().lower() not in existing_cats:
+                    proposed_items.append(r_item.model_copy(update={"id": f"item-r{next_idx}"}))
+                    existing_quotes.add(r_quote)
+                    existing_cats.add(r_item.category.strip().lower())
+                    next_idx += 1
 
     total_proposed_quotes = sum(1 for item in proposed_items if item.quote)
 
@@ -148,7 +206,7 @@ def run_verification_pipeline(
     step_latencies_ms["claim_checker"] = round(checker_ms, 2)
 
     verified_items: list[BriefItem] = [
-        _to_brief_item(item, validation, force_unclear_on_retry=False)
+        _to_brief_item(item, validation, sanitised.clean_text, force_unclear_on_retry=False)
         for item, validation in passed_round0
     ]
 
@@ -170,10 +228,14 @@ def run_verification_pipeline(
 
         retry_rounds += 1
         failed_payload = [(item, codes) for item, _, codes in failing]
-        retried_items, retry_tokens = llm_client.retry_failed_items(
-            sanitised.wrapped_prompt,
-            failed_payload,
-        )
+        try:
+            retried_items, retry_tokens = llm_client.retry_failed_items(
+                sanitised.wrapped_prompt,
+                failed_payload,
+            )
+        except Exception:
+            stopped_reason = "retry_fallback_stop"
+            break
         tokens_used += retry_tokens
 
         # Keep track of any failed item omitted by the LLM retry response.
@@ -195,7 +257,9 @@ def run_verification_pipeline(
 
         for item, validation in passed_retry:
             # Never upgrade an item to Confirmed via retry!
-            verified_items.append(_to_brief_item(item, validation, force_unclear_on_retry=True))
+            verified_items.append(
+                _to_brief_item(item, validation, sanitised.clean_text, force_unclear_on_retry=True)
+            )
 
         for _, _, codes in still_failing:
             collected_errors.extend(codes)
@@ -227,9 +291,9 @@ def run_verification_pipeline(
     # Safe degradation for any item still failing after bounded retries.
     rejected_claims: list[RejectedClaim] = []
     for item, validation, codes in failing:
-        # If the quote IS verbatim in the text and the only failure was VAGUE_TERM_CONFIRMED,
-        # safely degrade to Unclear for human review (never Confirmed).
-        if set(codes) == {"VAGUE_TERM_CONFIRMED"} and validation.start_offset is not None:
+        # Safe degradation is limited to quote-grounded ambiguity; never Confirmed.
+        degradable_codes = {"VAGUE_TERM_CONFIRMED", "MISSING_TEMPORAL_ROLE", "INVALID_TEMPORAL_ROLE"}
+        if set(codes).issubset(degradable_codes) and codes and validation.start_offset is not None:
             verified_items.append(
                 BriefItem(
                     id=item.id,
@@ -239,8 +303,9 @@ def run_verification_pipeline(
                     quote=item.quote,
                     start_offset=validation.start_offset,
                     end_offset=validation.end_offset,
-                    reason=validation.reason or "Vague or relative phrasing requires clarification.",
+                    reason=validation.reason or "Ambiguous temporal evidence requires clarification.",
                     detail_keys=list(item.detail_keys),
+                    temporal_role=validation.temporal_role,
                     downgraded=True,
                 )
             )
@@ -266,6 +331,7 @@ def run_verification_pipeline(
         retry_rounds=retry_rounds,
         stopped_reason=stopped_reason,
         error_codes=sorted(set(collected_errors)),
+        validation_diagnostics=validation_diagnostics,
     )
 
     return VerificationRunResult(
@@ -274,4 +340,6 @@ def run_verification_pipeline(
         total_proposed_quotes=total_proposed_quotes,
         telemetry=telemetry,
         retry_history=retry_history,
+        mode=mode,
+        fallback_reason=fallback_reason,
     )

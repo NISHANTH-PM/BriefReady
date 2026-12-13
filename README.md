@@ -15,25 +15,31 @@ BriefReady/
 │   └── workflows/
 │       └── backend-ci.yml      # Runs pytest on PRs targeting main/master
 ├── Round1/
-│   └── index.html              # Static frontend reference demo (briefreadydemo.vercel.app)
+│   ├── index.html              # Official static frontend
+│   ├── questionUtils.js        # Deterministic question selection & message building
+│   └── shareLinks.js           # WhatsApp, SMS, and Email share-link builders
 └── backend/
     ├── app/
     │   ├── main.py             # FastAPI app, CORS, IP rate limiting, API routes
     │   ├── schemas.py          # Strict Pydantic v2 request/response & internal models
     │   ├── sanitiser.py        # 8,000-char limit, control-char stripping, untrusted-data wrapper
-    │   ├── llm_client.py       # Provider-agnostic LLM wrapper (Extractor + Temp-0 Claim Checker)
-    │   ├── validators.py       # Exact quote/offset check, number/date & vague-term guardrails
-    │   ├── state_machine.py    # Bounded orchestrator (max 2 retries, error-hash loop break)
-    │   ├── gap_finder.py       # Taxonomy gap checker, contradiction detector, confidence/readiness
-    │   ├── renderer.py         # "To be confirmed" brief builder, checklist, Must/Nice questions
+    │   ├── llm_client.py       # Provider-agnostic LLM wrapper (NIM/OpenAI-compatible & Gemini, retries)
+    │   ├── rules_extractor.py  # Deterministic regex/rules extractor & fallback engine
+    │   ├── validators.py       # Fuzzy+exact quote/offset check, number/date & vague-term guardrails
+    │   ├── state_machine.py    # Bounded orchestrator (max 2 retries, rules fallback, loop break)
+    │   ├── gap_finder.py       # Project-type-aware gap checker, contradictions, confidence/readiness
+    │   ├── renderer.py         # "To be confirmed" brief builder, checklist, guidance, Must/Nice questions
+    │   ├── composer.py         # WhatsApp, SMS, and Email message composer (Confirmed-only recap)
     │   └── reply_merger.py     # Sentence-level verification for follow-up client replies
     ├── data/
-    │   ├── gap_taxonomy.json   # Fixed 7-category completeness checklist
-    │   └── vague_terms.json    # Subjective, timeline, and relative-date terms
+    │   ├── gap_taxonomy.json   # Fixed 7-category website completeness checklist
+    │   └── vague_terms.json    # Subjective, timeline, Hinglish, and relative-date terms
     ├── tests/
     │   ├── eval_dataset.json   # 18 test cases (happy path, vague, contradictions, injections)
     │   ├── test_validators.py  # Unit & API integration tests
-    │   └── test_benchmark.py   # Pipeline vs. single-call LLM baseline benchmark
+    │   ├── test_part_a.py      # Part A reliability, fuzzy match, rules, composer & guidance tests
+    │   ├── test_benchmark.py   # Pipeline vs. single-call baseline benchmark
+    │   └── live_benchmark.py   # Live NVIDIA NIM benchmark (runs when MOCK_LLM=false + API key)
     ├── .env.example
     └── requirements.txt
 ```
@@ -126,8 +132,11 @@ cd backend
 pytest -v -s
 ```
 
-In offline `MOCK_LLM=true` mode, the 20-test suite (including the 18-case benchmark in `tests/test_benchmark.py`) verifies:
+In offline `MOCK_LLM=true` / rules-fallback mode, the test suite (including the 18-case benchmark in `tests/test_benchmark.py`) verifies:
 - **100.0%** quote validity vs. **88.5%** on the unverified single-call baseline
+- **0.0%** ungrounded `Confirmed` rate (every `Confirmed` item has verified character offsets)
 - **18/18** simulated hallucinations caught and rejected
-- **0** vague terms or prompt-injection overrides confirmed
-- Bounded retry loops (`<= 2` rounds, early exit on repeated error-set hash)
+- **0** vague terms (`0` vs `22` baseline) or prompt-injection overrides (`0` vs `2` baseline) confirmed
+- **3.75ms** average latency (`13.03ms` p95) in rules mode; bounded retry loops (`<= 2` rounds, early exit on repeated error-set hash)
+
+To run the live NVIDIA NIM benchmark (`meta/llama-3.1-70b-instruct` extractor + `meta/llama-3.1-8b-instruct` checker), set `MOCK_LLM=false` and `LLM_API_KEY` in `backend/.env` and run `pytest -v -s tests/live_benchmark.py`.
