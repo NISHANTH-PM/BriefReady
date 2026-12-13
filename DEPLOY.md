@@ -117,3 +117,103 @@ curl.exe -s -X POST https://<backend-tunnel>.trycloudflare.com/api/analyze `
   web: cd backend && uvicorn app.main:app --host 0.0.0.0 --port ${PORT:-8000}
   ```
 - **Frontend:** Deploy the static `Round1/` directory (HTML/JS, no build step) to Cloudflare Pages, Vercel, or a reverse proxy in front of the backend. Ensure same-origin `/api/*` requests are routed to the backend so the frontend reaches your permanent API URL.
+
+---
+
+## 7. Vercel Static Frontend + API Rewrite
+
+The frontend is a static build in `Round1/` with no bundler. It calls the API
+same-origin (`/api/*`) in production and `http://127.0.0.1:8000` only when
+served from `localhost`/`127.0.0.1` on a non-`8000` port. No backend URL or
+secret is baked into the HTML.
+
+A same-origin rewrite proxies `/api/*` from the Vercel origin to the FastAPI
+backend:
+
+```json
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "rewrites": [
+    {
+      "source": "/api/:path*",
+      "destination": "https://briefready-kdrjqp5sh-nishanth-pm.vercel.app/api/:path*"
+    }
+  ]
+}
+```
+
+The same config is committed at both `vercel.json` (repo root) and
+`Round1/vercel.json`. Vercel reads exactly **one** config, from the project's
+configured **Root Directory**:
+
+- Root Directory = `Round1` → `Round1/vercel.json` applies (root file is inert).
+- Root Directory = repo root (with Output Directory `Round1`) → `vercel.json` applies.
+
+Keeping both identical means the rewrite takes effect whichever root is set.
+
+> [!IMPORTANT]
+> `briefready-kdrjqp5sh-nishanth-pm.vercel.app` is the currently verified
+> deployment of **this** backend (its `/api/health` returns the exact
+> `HealthResponse` fields: `mock_llm`, `provider`, `extractor_model`, ...).
+> Vercel deployment URLs are tied to a single deployment. For long-lived
+> production, assign the backend project a stable production domain in the
+> Vercel dashboard (Settings → Domains) and replace `destination` in both
+> `vercel.json` files with that domain's `/api/:path*`.
+>
+> Do **not** point the rewrite at `https://briefready.vercel.app`,
+> `https://briefready-backend.vercel.app`, or `https://briefready-api.vercel.app`;
+> those are different services with incompatible health payloads.
+
+### Manual Vercel steps
+
+1. In the frontend project: Settings → Build & Development → confirm **Root
+   Directory** is either `Round1` or the repo root (with **Output Directory**
+   `Round1`).
+2. Commit and push the `vercel.json` matching that Root Directory (both are
+   already present, so a normal push covers either case).
+3. Redeploy (push, or Deployments → Redeploy).
+4. Confirm the rewrite is live:
+   ```powershell
+   curl.exe -s https://briefreadydemo.vercel.app/api/health
+   ```
+   It must return the FastAPI JSON with `"status":"ok"` and a `provider` field
+   (not a 404 page, not the `gemini`/`phase`/`{"status":"ok"}` payloads of the
+   unrelated services above).
+5. Confirm the backend allows the frontend origin. The default CORS regex
+   already allows `https://*.vercel.app`, so no `ALLOWED_ORIGINS` change is
+   needed for `https://briefreadydemo.vercel.app`.
+
+---
+
+## 8. Deployment Smoke Test
+
+`scripts/smoke_test.py` verifies the three live endpoints through the frontend
+origin (exercising the rewrite) or directly against a backend origin.
+
+```powershell
+# Full check through the deployed frontend (tests health, analyze, merge-reply)
+python scripts/smoke_test.py --base-url https://briefreadydemo.vercel.app
+
+# Backend only, skipping the paid /api/analyze LLM call
+python scripts/smoke_test.py --base-url https://briefready-kdrjqp5sh-nishanth-pm.vercel.app --skip-analyze --require-llm
+
+# Local mock-mode backend
+python scripts/smoke_test.py --base-url http://127.0.0.1:8000
+```
+
+What it checks:
+
+- `GET /api/health` → `200`, JSON, `status == "ok"`; with `--require-llm`, fails
+  if `llm_configured` is false.
+- `POST /api/analyze` → `200`, non-empty `items`, a `questions` list, and `meta.mode`.
+- `POST /api/merge-reply` → `200`, non-empty `sentences`, at least one
+  `proposed_updates` entry, and a `rejected_updates` list.
+
+Exit code is `0` only if every requested check passes. `--skip-analyze` avoids
+consuming live LLM tokens during quick connectivity checks.
+
+> [!NOTE]
+> `/api/analyze` may return `mode: "rules_fallback"` if the backend's LLM is
+> slow or unavailable. That still counts as a pass — it proves connectivity and
+> the deterministic fallback path. Use `--require-llm` if you specifically need
+> the live model.
