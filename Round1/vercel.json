@@ -3,7 +3,7 @@
   "rewrites": [
     {
       "source": "/api/:path*",
-      "destination": "https://briefready-kdrjqp5sh-nishanth-pm.vercel.app/api/:path*"
+      "destination": "https://briefready-api-one.vercel.app/api/:path*"
     }
   ]
 }
