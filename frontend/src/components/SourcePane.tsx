@@ -13,6 +13,8 @@ interface SourcePaneProps {
   errorMsg: string | null;
   onChangeText: (text: string) => void;
   onBuildBrief: (text?: string) => void;
+  /** True while an analysis request is in flight, so the CTA cannot queue a second one. */
+  isBuilding?: boolean;
   onSwitchToEdit: () => void;
   onSelectItem: (itemId: string) => void;
   onHoverItem: (itemId: string | null) => void;
@@ -33,6 +35,7 @@ export const SourcePane: React.FC<SourcePaneProps> = ({
   errorMsg,
   onChangeText,
   onBuildBrief,
+  isBuilding = false,
   onSwitchToEdit,
   onSelectItem,
   onHoverItem,
@@ -226,11 +229,12 @@ export const SourcePane: React.FC<SourcePaneProps> = ({
           <button
             type="button"
             onClick={() => onBuildBrief()}
-            className="w-full inline-flex items-center justify-center gap-2 text-sm font-semibold px-5 py-3 rounded-xl text-white cursor-pointer transition-colors shrink-0"
+            disabled={isBuilding}
+            className="w-full inline-flex items-center justify-center gap-2 text-sm font-semibold px-5 py-3 rounded-xl text-white cursor-pointer transition-colors shrink-0 disabled:opacity-60 disabled:cursor-not-allowed"
             style={{ backgroundColor: 'var(--accent-indigo)' }}
           >
             <Sparkles className="w-4 h-4" aria-hidden />
-            Build my brief
+            {isBuilding ? 'Building brief…' : 'Build my brief'}
           </button>
         </div>
       ) : (

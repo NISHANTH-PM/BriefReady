@@ -1,13 +1,24 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { ArrowRight, Check, Quote, Reply, ShieldCheck, X } from 'lucide-react';
 import { mergeClientReply } from '../api/briefApi';
+import type { QuestionItem, RejectedClaim } from '../types/api';
 import type { BriefItem, ReplyUpdateProposal } from '../types/brief';
+import { createInFlightGuard } from '../utils/singleFlight';
 
 interface ReplyMergerModalProps {
   isOpen: boolean;
   items: BriefItem[];
+  /**
+   * Current clarification questions from the backend analysis, forwarded to /api/merge-reply
+   * so the backend can attach `source_question_id` provenance to a verified proposal.
+   */
+  questions?: QuestionItem[];
   onClose: () => void;
   onAcceptProposal: (proposal: ReplyUpdateProposal) => void;
+  /** Record an explicit user rejection of a proposal (the brief item is left unchanged). */
+  onRejectProposal?: (proposal: ReplyUpdateProposal) => void;
+  /** Report freshly-verified proposals so they can be tracked as pending in the history. */
+  onProposalsVerified?: (proposals: ReplyUpdateProposal[]) => void;
 }
 
 const SAMPLE_REPLY =
@@ -16,28 +27,52 @@ const SAMPLE_REPLY =
 export const ReplyMergerModal: React.FC<ReplyMergerModalProps> = ({
   isOpen,
   items,
+  questions,
   onClose,
   onAcceptProposal,
+  onRejectProposal,
+  onProposalsVerified,
 }) => {
   const [replyText, setReplyText] = useState('');
   const [isChecking, setIsChecking] = useState(false);
   const [proposals, setProposals] = useState<ReplyUpdateProposal[] | null>(null);
   const [dismissedIds, setDismissedIds] = useState<Set<string>>(new Set());
   const [acceptedIds, setAcceptedIds] = useState<Set<string>>(new Set());
+  const [rejectedUpdates, setRejectedUpdates] = useState<RejectedClaim[]>([]);
   const [rejectedCount, setRejectedCount] = useState(0);
   const [mode, setMode] = useState<'backend-api' | 'offline-verifier' | null>(null);
   const [error, setError] = useState<string | null>(null);
+  // Synchronous duplicate-submission guard: `disabled={isChecking}` only takes effect on the
+  // next render, so a fast double activation could otherwise verify the same reply twice.
+  const verifyGuardRef = useRef(createInFlightGuard());
+  const abortRef = useRef<AbortController | null>(null);
 
   useEffect(() => {
     if (!isOpen) return;
     const handleKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
+      if (e.key === 'Escape') {
+        abortRef.current?.abort();
+        onClose();
+      }
     };
     window.addEventListener('keydown', handleKey);
     return () => window.removeEventListener('keydown', handleKey);
   }, [isOpen, onClose]);
 
+  // Closing the modal cancels any in-flight merge: the user is no longer waiting for it and
+  // a late answer must not repopulate a closed dialog. Unmount does the same.
+  useEffect(() => {
+    if (!isOpen) abortRef.current?.abort();
+  }, [isOpen]);
+
+  useEffect(() => () => abortRef.current?.abort(), []);
+
   if (!isOpen) return null;
+
+  const handleClose = () => {
+    abortRef.current?.abort();
+    onClose();
+  };
 
   const handleVerifyReply = async () => {
     setError(null);
@@ -45,17 +80,42 @@ export const ReplyMergerModal: React.FC<ReplyMergerModalProps> = ({
       setError('Paste a client reply message before verifying.');
       return;
     }
+    if (!verifyGuardRef.current.tryAcquire()) return;
+
+    const controller = new AbortController();
+    abortRef.current = controller;
     setIsChecking(true);
     try {
-      const result = await mergeClientReply(items, replyText);
+      const result = await mergeClientReply(
+        items,
+        replyText,
+        questions ?? [],
+        undefined,
+        controller.signal
+      );
+      // A cancelled request is not an error and must not repopulate the dialog.
+      if (controller.signal.aborted) return;
       setProposals(result.proposed_updates);
+      setRejectedUpdates(result.rejected_updates);
       setRejectedCount(result.rejected_count);
       setMode(result.mode);
       setDismissedIds(new Set());
       setAcceptedIds(new Set());
-    } catch {
-      setError('Could not verify reply sentences. Please try again.');
+      // Track the verified proposals as pending so they are visible in the change history
+      // until the user decides. Nothing is applied to the brief.
+      onProposalsVerified?.(result.proposed_updates);
+    } catch (err) {
+      if (controller.signal.aborted) return;
+      // Surface the typed API error (including 400/429 detail and timeouts) instead of a
+      // generic message. A timed-out merge is never retried automatically.
+      setError(
+        err instanceof Error && err.message
+          ? err.message
+          : 'Could not verify reply sentences. Please try again.'
+      );
     } finally {
+      verifyGuardRef.current.release();
+      if (abortRef.current === controller) abortRef.current = null;
       setIsChecking(false);
     }
   };
@@ -69,6 +129,13 @@ export const ReplyMergerModal: React.FC<ReplyMergerModalProps> = ({
     setDismissedIds((prev) => new Set(prev).add(itemId));
   };
 
+  // Explicit rejection: records the decision (leaving the brief untouched) and removes the
+  // proposal from the pending list.
+  const handleReject = (proposal: ReplyUpdateProposal) => {
+    onRejectProposal?.(proposal);
+    handleDismiss(proposal.item_id);
+  };
+
   const visibleProposals = (proposals ?? []).filter(
     (p) => !dismissedIds.has(p.item_id)
   );
@@ -77,7 +144,7 @@ export const ReplyMergerModal: React.FC<ReplyMergerModalProps> = ({
     <div
       className="fixed inset-0 z-50 flex items-center justify-center p-4"
       style={{ backgroundColor: 'rgba(20, 28, 24, 0.55)' }}
-      onClick={onClose}
+      onClick={handleClose}
     >
       <div
         role="dialog"
@@ -112,7 +179,7 @@ export const ReplyMergerModal: React.FC<ReplyMergerModalProps> = ({
 
           <button
             type="button"
-            onClick={onClose}
+            onClick={handleClose}
             aria-label="Close reply merger modal"
             className="p-1.5 rounded-lg border cursor-pointer"
             style={{
@@ -278,7 +345,7 @@ export const ReplyMergerModal: React.FC<ReplyMergerModalProps> = ({
                                 </button>
                                 <button
                                   type="button"
-                                  onClick={() => handleDismiss(proposal.item_id)}
+                                  onClick={() => handleReject(proposal)}
                                   className="text-xs font-medium px-2.5 py-1 rounded-lg border cursor-pointer"
                                   style={{
                                     backgroundColor: 'var(--bg-surface)',
@@ -286,7 +353,7 @@ export const ReplyMergerModal: React.FC<ReplyMergerModalProps> = ({
                                     color: 'var(--ink-secondary)',
                                   }}
                                 >
-                                  Dismiss
+                                  Reject
                                 </button>
                               </>
                             )}
@@ -313,6 +380,47 @@ export const ReplyMergerModal: React.FC<ReplyMergerModalProps> = ({
                   })}
                 </ul>
               )}
+            </div>
+          )}
+
+          {rejectedUpdates.length > 0 && (
+            <div className="space-y-2.5 pt-3 border-t" style={{ borderColor: 'var(--border-subtle)' }}>
+              <h3 className="text-xs font-bold uppercase tracking-wider" style={{ color: 'var(--ink-muted)' }}>
+                Rejected Updates ({rejectedUpdates.length})
+              </h3>
+              <ul className="space-y-2.5">
+                {rejectedUpdates.map((rejected) => (
+                  <li
+                    key={rejected.id}
+                    className="rounded-xl border p-3.5 space-y-2"
+                    style={{
+                      backgroundColor: 'var(--status-missing-bg)',
+                      borderColor: 'var(--status-missing-border)',
+                    }}
+                  >
+                    <div className="flex flex-wrap items-center gap-1.5 text-xs font-semibold">
+                      <span style={{ color: 'var(--ink-muted)' }}>{rejected.category}:</span>
+                      <span style={{ color: 'var(--status-missing-fg)' }}>{rejected.reason}</span>
+                    </div>
+                    <p className="text-sm" style={{ color: 'var(--ink-secondary)' }}>
+                      {rejected.text}
+                    </p>
+                    {rejected.quote && (
+                      <div
+                        className="inline-flex items-start gap-1.5 text-xs px-2.5 py-1 rounded-lg border"
+                        style={{
+                          backgroundColor: 'var(--bg-surface)',
+                          borderColor: 'var(--border-subtle)',
+                          color: 'var(--ink-secondary)',
+                        }}
+                      >
+                        <Quote className="w-3 h-3 mt-0.5 shrink-0" aria-hidden />
+                        <span>“{rejected.quote}”</span>
+                      </div>
+                    )}
+                  </li>
+                ))}
+              </ul>
             </div>
           )}
         </div>

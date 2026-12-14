@@ -1,16 +1,25 @@
-import { analyzeViaBackend } from '../api/briefApi';
+import { ApiError, DEFAULT_ANALYZE_TIMEOUT_MS, analyzeViaBackend } from '../api/briefApi';
 import { SAMPLE_INPUTS } from '../data/samples';
 import type { BriefExtractionResult, BriefItem } from '../types/brief';
 import { computeBriefMetrics, normalizeText, verifyBriefItems } from './verifier';
 
 export class ExtractionError extends Error {
-  readonly code: 'EMPTY_INPUT' | 'RATE_LIMIT' | 'TIMEOUT';
+  readonly code: 'EMPTY_INPUT' | 'RATE_LIMIT' | 'TIMEOUT' | 'API_REJECTED';
 
-  constructor(code: 'EMPTY_INPUT' | 'RATE_LIMIT' | 'TIMEOUT', message: string) {
+  constructor(code: 'EMPTY_INPUT' | 'RATE_LIMIT' | 'TIMEOUT' | 'API_REJECTED', message: string) {
     super(message);
     this.name = 'ExtractionError';
     this.code = code;
   }
+}
+
+/**
+ * Requests the API itself refused (bad payload, rate limit) must surface as errors:
+ * serving offline results would answer a different question than the user asked.
+ * Transport failures and server faults keep the offline fallback, labelled in the UI.
+ */
+function isRejectedRequest(error: ApiError): boolean {
+  return error.kind === 'http' && (error.status === 400 || error.status === 429);
 }
 
 const VAGUE_TERMS_CATALOG: Array<{
@@ -616,10 +625,14 @@ export function extractBriefSync(text: string): BriefExtractionResult {
 
 /**
  * Public async extractor interface.
- * Calls POST /api/analyze when the FastAPI backend is reachable, and falls back
- * gracefully to the offline deterministic verifier so static deployments still work.
+ * Calls POST /api/analyze and falls back to the offline deterministic verifier when the
+ * backend is unreachable. The fallback is never silent: the returned result carries
+ * `fallback` so the UI can label the data as locally verified.
  */
-export async function extractBrief(text: string): Promise<BriefExtractionResult> {
+export async function extractBrief(
+  text: string,
+  signal?: AbortSignal
+): Promise<BriefExtractionResult> {
   const trimmed = text.trim();
   if (!trimmed) {
     throw new ExtractionError(
@@ -638,14 +651,36 @@ export async function extractBrief(text: string): Promise<BriefExtractionResult>
   if (trimmed === '/error-timeout') {
     throw new ExtractionError(
       'TIMEOUT',
-      'Extractor timed out after 15s. Your draft text is safe — please retry.'
+      `Extractor timed out after ${Math.round(DEFAULT_ANALYZE_TIMEOUT_MS / 1000)}s. Your draft text is safe — please retry.`
     );
   }
 
-  const backendResult = await analyzeViaBackend(trimmed);
-  if (backendResult) {
-    return backendResult;
-  }
+  try {
+    return await analyzeViaBackend(trimmed, DEFAULT_ANALYZE_TIMEOUT_MS, signal);
+  } catch (error) {
+    if (error instanceof ApiError && isRejectedRequest(error)) {
+      throw new ExtractionError(error.status === 429 ? 'RATE_LIMIT' : 'API_REJECTED', error.message);
+    }
 
-  return extractBriefSync(trimmed);
+    // A caller cancellation is not a backend failure: do not run the offline verifier and
+    // pretend the analysis completed.
+    if (error instanceof ApiError && error.kind === 'aborted') {
+      throw error;
+    }
+
+    const fallback = extractBriefSync(trimmed);
+    const apiError =
+      error instanceof ApiError
+        ? error
+        : new ApiError('network', 'The API call failed unexpectedly.');
+
+    return {
+      ...fallback,
+      fallback: {
+        kind: apiError.kind,
+        message: apiError.message,
+        status: apiError.status,
+      },
+    };
+  }
 }

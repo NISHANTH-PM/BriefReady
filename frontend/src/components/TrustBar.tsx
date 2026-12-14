@@ -1,11 +1,16 @@
 import React, { useState } from 'react';
 import { CheckCircle2, ChevronDown, ChevronUp, RotateCw, ShieldAlert, ShieldCheck } from 'lucide-react';
-import type { BriefMetrics, VerificationSummary } from '../types/brief';
+import type { BriefMetrics, ExtractorMode, VerificationSummary } from '../types/brief';
 
 interface TrustBarProps {
   verification: VerificationSummary;
   metrics: BriefMetrics;
-  extractorMode: 'backend-api' | 'mock-sample' | 'heuristic';
+  extractorMode: ExtractorMode;
+  /**
+   * Number of accepted reply changes that are not reflected in the backend metrics. When
+   * positive, the gauges are labelled as the original analysis rather than current state.
+   */
+  staleAcceptedCount?: number;
   onFocusItem: (itemId: string) => void;
   onReplayCatch: () => void;
 }
@@ -91,6 +96,7 @@ export const TrustBar: React.FC<TrustBarProps> = ({
   verification,
   metrics,
   extractorMode,
+  staleAcceptedCount = 0,
   onFocusItem,
   onReplayCatch,
 }) => {
@@ -102,6 +108,20 @@ export const TrustBar: React.FC<TrustBarProps> = ({
     metrics.confidenceScore >= 90 ? 'sage' : metrics.confidenceScore >= 70 ? 'amber' : 'rose';
   const readinessTone: 'sage' | 'amber' | 'rose' =
     metrics.readinessScore >= 75 ? 'sage' : metrics.readinessScore >= 40 ? 'amber' : 'rose';
+
+  // The data source must never be ambiguous: API results and offline/demo results look the same.
+  const modeLabel =
+    extractorMode === 'backend-api'
+      ? 'FastAPI Verified'
+      : extractorMode === 'mock-sample'
+      ? 'Demo Sample Data'
+      : 'Offline Heuristic';
+  const modeTitle =
+    extractorMode === 'backend-api'
+      ? 'Verified by the BriefReady API (/api/analyze).'
+      : extractorMode === 'mock-sample'
+      ? 'Built-in demo sample, verified locally with the deterministic verifier.'
+      : 'Local heuristic extractor, verified locally. The BriefReady API was not used.';
 
   return (
     <section
@@ -148,6 +168,7 @@ export const TrustBar: React.FC<TrustBarProps> = ({
             </p>
 
             <span
+              title={modeTitle}
               className="inline-flex items-center gap-1 text-[10px] font-semibold uppercase tracking-wider px-2 py-0.5 rounded-full border"
               style={{
                 backgroundColor: 'var(--bg-evidence-elevated)',
@@ -156,7 +177,7 @@ export const TrustBar: React.FC<TrustBarProps> = ({
               }}
             >
               <ShieldCheck className="w-3 h-3" aria-hidden />
-              {extractorMode === 'backend-api' ? 'FastAPI Verified' : 'Offline Verifier'}
+              {modeLabel}
             </span>
           </div>
 
@@ -216,6 +237,22 @@ export const TrustBar: React.FC<TrustBarProps> = ({
           />
         </div>
       </div>
+
+      {staleAcceptedCount > 0 && (
+        <div
+          className="px-4 py-2 border-t text-[11px] leading-relaxed"
+          style={{
+            backgroundColor: 'var(--bg-evidence-elevated)',
+            borderColor: 'rgba(255,255,255,0.12)',
+            color: 'var(--ink-on-evidence-muted)',
+          }}
+        >
+          <strong style={{ color: '#F0B654' }}>Original analysis metrics.</strong>{' '}
+          {staleAcceptedCount} accepted reply{' '}
+          {staleAcceptedCount === 1 ? 'change is' : 'changes are'} not reflected in these
+          numbers. Re-analyse to recalculate confidence and readiness.
+        </div>
+      )}
 
       {hallucinationsCaught > 0 && expanded && (
         <div

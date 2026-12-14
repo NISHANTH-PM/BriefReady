@@ -38,8 +38,8 @@ BriefReady/
     │   ├── eval_dataset.json   # 18 test cases (happy path, vague, contradictions, injections)
     │   ├── test_validators.py  # Unit & API integration tests
     │   ├── test_part_a.py      # Part A reliability, fuzzy match, rules, composer & guidance tests
-    │   ├── test_benchmark.py   # Pipeline vs. single-call baseline benchmark
-    │   └── live_benchmark.py   # Live NVIDIA NIM benchmark (runs when MOCK_LLM=false + API key)
+    │   ├── test_benchmark.py   # Simulated pipeline vs. naive single-call baseline (offline mock)
+    │   └── live_benchmark.py   # Live-provider benchmark (skipped unless MOCK_LLM=false + LLM_API_KEY)
     ├── .env.example
     └── requirements.txt
 ```
@@ -114,7 +114,10 @@ pip install -r requirements.txt
 cp .env.example .env
 ```
 
-> With `MOCK_LLM=true` (the default in `.env.example`), the backend and full test suite run completely offline with no API keys required.
+> Offline mode: the suite needs no API keys when `MOCK_LLM` is unset or `true`
+> (the code default is mock). Note `backend/.env.example` ships with `MOCK_LLM=false`
+> plus placeholder live credentials — set `MOCK_LLM=true` for a key-free offline run.
+> CI (`.github/workflows/backend-ci.yml`) runs the suite with `MOCK_LLM=true`.
 
 ### 2. Run the API Server
 
@@ -132,11 +135,54 @@ cd backend
 pytest -v -s
 ```
 
-In offline `MOCK_LLM=true` / rules-fallback mode, the test suite (including the 18-case benchmark in `tests/test_benchmark.py`) verifies:
-- **100.0%** quote validity vs. **88.5%** on the unverified single-call baseline
+In offline `MOCK_LLM=true` / rules mode the whole suite runs without any API key.
+**Every number in this subsection comes from a simulated, deterministic benchmark —
+no live LLM provider is called.** These results show that the verification pipeline
+behaves exactly as designed on the 18-case `tests/eval_dataset.json`; they are *not*
+measured model accuracy or a production performance claim.
+
+Simulated benchmark — `tests/test_benchmark.py` (18 cases, `MockLLMClient` + rules):
+
+- **100.0%** quote validity vs. a **simulated ~88.6%** naive single-call baseline
 - **0.0%** ungrounded `Confirmed` rate (every `Confirmed` item has verified character offsets)
 - **18/18** simulated hallucinations caught and rejected
-- **0** vague terms (`0` vs `22` baseline) or prompt-injection overrides (`0` vs `2` baseline) confirmed
-- **3.75ms** average latency (`13.03ms` p95) in rules mode; bounded retry loops (`<= 2` rounds, early exit on repeated error-set hash)
+- **0** vague terms (`0` vs `22` simulated baseline) and **0** prompt-injection overrides (`0` vs `2` simulated baseline) confirmed
+- Bounded retry loops (`<= 2` rounds, early exit on repeated error-set hash)
 
-To run the live NVIDIA NIM benchmark (`meta/llama-3.1-70b-instruct` extractor + `meta/llama-3.1-8b-instruct` checker), set `MOCK_LLM=false` and `LLM_API_KEY` in `backend/.env` and run `pytest -v -s tests/live_benchmark.py`.
+> **What the "baseline" is (scope):** the baseline is a *constructed* naive mock —
+> `MockLLMClient(simulate_hallucination=True)` run without the sanitiser, validators,
+> or retries — that deliberately injects hallucinated, vague, and prompt-injection
+> claims. It is a deterministic fixture used to demonstrate that the pipeline catches
+> those injections. It is **not** a measured single-call LLM baseline.
+
+> **What the latency is (scope):** in mock/rules mode the pipeline runs entirely
+> in-process, measuring single-digit to low-tens of milliseconds (~2–4 ms average,
+> ~13–16 ms p95 when measured locally). This is a **local wall-clock timing, not a
+> network or live-LLM measurement**, and it varies by machine and run. It is not a
+> production or provider-latency claim.
+
+#### Live benchmark — requires credentials, not run by default
+
+`tests/live_benchmark.py` measures the same invariants against a **real configured
+provider**. It is skipped unless **both** `MOCK_LLM=false` **and** `LLM_API_KEY` are
+set (`@pytest.mark.skipif`), so the default `pytest` run produces **no live numbers**
+and none are reported in this README. It uses whatever provider/model `backend/.env`
+configures through `LLM_PROVIDER`, `LLM_BASE_URL`, `EXTRACTOR_MODEL`, and
+`CHECKER_MODEL` (e.g. an OpenAI-compatible NVIDIA NIM or Groq endpoint); the model is
+not hard-coded. To run it (first 5 evaluation cases):
+
+```bash
+# backend/.env: MOCK_LLM=false, LLM_API_KEY=<key>, plus provider/model variables
+cd backend
+pytest -v -s tests/live_benchmark.py
+```
+
+It prints the execution-mode counts (LLM-backed vs. rules fallback), per-population
+Confirmed counts, ungrounded-`Confirmed` rate, vague-term recall, missing-slot accuracy,
+and p95 latency for the sampled cases.
+
+> **Live-run status:** the benchmark reports `VALID` only when every sampled case was
+> LLM-backed, `DEGRADED` when only some cases were LLM-backed, and `INVALID` when no
+> case was LLM-backed. LLM-backed and fallback metrics are printed separately and are
+> never combined into a single live-LLM figure; a complete fallback fails the run
+> instead of passing on vacuous assertions. No live result is published here.

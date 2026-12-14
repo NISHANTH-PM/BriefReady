@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   Check,
@@ -8,11 +8,13 @@ import {
   FileCheck2,
   HelpCircle,
   Layers,
+  Lightbulb,
   Lock,
   Mail,
   MessageSquare,
   Moon,
   Reply,
+  Smartphone,
   Sun,
 } from 'lucide-react';
 import { BrandMark } from './components/BrandMark';
@@ -23,18 +25,42 @@ import { LoadingStepper } from './components/LoadingStepper';
 import { ReplyMergerModal } from './components/ReplyMergerModal';
 import { SourcePane } from './components/SourcePane';
 import { TrustBar } from './components/TrustBar';
+import {
+  deriveFallbackQuestions,
+  resolveClientMessage,
+  seedContradictionReviews,
+  seedQuestionSelections,
+  summarizeGuidance,
+  toggleContradictionReview,
+} from './api/backendView';
+import { toBriefMetrics } from './api/briefApi';
 import { ExtractionError, extractBrief } from './engine/extractor';
 import { computeBriefMetrics } from './engine/verifier';
+import type { AnalyzeResponse } from './types/api';
 import type {
+  ApiFallbackInfo,
   BriefItem,
   BriefStatus,
+  ChangeHistoryEntry,
   ContradictionItem,
+  ExtractorMode,
   LoadingStage,
   MessageTone,
   ReplyUpdateProposal,
   VerificationSummary,
 } from './types/brief';
-import { draftClientMessage } from './utils/messageFormatter';
+import {
+  applyAcceptedProposal,
+  deriveAcceptedChangesOverlay,
+} from './utils/acceptedChanges';
+import {
+  normalizeHistory,
+  recordPendingProposals,
+  recordRejectedProposal,
+} from './utils/changeHistory';
+import { createInFlightGuard } from './utils/singleFlight';
+import { buildQuestionMessage, selectQuestions } from './utils/messageFormatter';
+import { buildEmailShareUrl, buildSmsShareUrl, buildWhatsAppShareUrl } from './utils/shareLinks';
 import { clearDraft, loadDraft, saveDraft } from './utils/storage';
 
 type WorkspaceTab = 'questions' | 'brief' | 'deliverables';
@@ -45,6 +71,13 @@ const WORKSPACE_TABS: Array<{ id: WorkspaceTab; label: string }> = [
   { id: 'brief', label: 'Draft Brief' },
   { id: 'deliverables', label: 'Deliverables Checklist' },
 ];
+
+/** Display labels for the active client-message tone. */
+const MESSAGE_TONE_LABELS: Record<MessageTone, string> = {
+  whatsapp: 'WhatsApp',
+  email: 'Email',
+  sms: 'SMS',
+};
 
 export function App() {
   const [theme, setTheme] = useState<'light' | 'dark'>('light');
@@ -61,12 +94,33 @@ export function App() {
   const [contradictions, setContradictions] = useState<ContradictionItem[]>(
     initialSaved?.contradictions ?? []
   );
-  const [extractorMode, setExtractorMode] = useState<'backend-api' | 'mock-sample' | 'heuristic'>(
+  const [extractorMode, setExtractorMode] = useState<ExtractorMode>(
     initialSaved?.extractorMode ?? 'heuristic'
+  );
+  const [apiFallback, setApiFallback] = useState<ApiFallbackInfo | null>(null);
+  // Complete backend response preserved as the source of truth (null when offline fallback was
+  // used). Restored from the saved draft so a reload keeps backend-derived questions, checklist,
+  // brief fields, contradictions, guidance, messages and metrics instead of falling back to
+  // offline-derived views. `loadDraft` drops a malformed persisted response (returns undefined).
+  const [backendApi, setBackendApi] = useState<AnalyzeResponse | null>(
+    initialSaved?.backendApi ?? null
+  );
+  // Local "reviewed" acknowledgements for backend contradictions, keyed by contradiction id.
+  // Purely a UI acknowledgement: it never mutates the backend response and never marks a
+  // contradiction as resolved (the backend supports no such workflow).
+  const [contradictionReviews, setContradictionReviews] = useState<Record<string, boolean>>({});
+  // Immutable record of client-reply proposal decisions (accepted / rejected / pending).
+  // Restored from the saved draft; `normalizeHistory` tolerates older drafts without the field.
+  const [changeHistory, setChangeHistory] = useState<ChangeHistoryEntry[]>(() =>
+    normalizeHistory(initialSaved?.history)
   );
 
   const [loadingStage, setLoadingStage] = useState<LoadingStage>('idle');
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  // Synchronous duplicate-submission guard for analysis. `loadingStage` is React state and
+  // therefore not updated until the next render, so a rapid double click could otherwise
+  // start two analyses (and let the older result overwrite the newer one).
+  const analyzeGuardRef = useRef(createInFlightGuard());
 
   const [activeTab, setActiveTab] = useState<WorkspaceTab>('brief');
   const [statusFilter, setStatusFilter] = useState<'all' | BriefStatus>('all');
@@ -79,6 +133,18 @@ export function App() {
   const [messageTone, setMessageTone] = useState<MessageTone>('whatsapp');
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const [toastMsg, setToastMsg] = useState<string | null>(null);
+  // Per-question selection for the client message. `false` deselects a question; anything else
+  // (including a missing key) counts as selected, mirroring the Round1 `questionChecks` contract.
+  const [questionSelections, setQuestionSelections] = useState<Record<string, boolean>>({});
+
+  // The exact questions shown in the Client Questions tab: backend questions when the API supplied
+  // them, otherwise the item-derived fallback. Kept in one place so the checkbox list, selection
+  // seeding and message composition all refer to the same questions.
+  const clientQuestions = useMemo<Array<{ id: string; text: string }>>(() => {
+    const backendQuestions = backendApi?.questions;
+    if (backendQuestions && backendQuestions.length > 0) return backendQuestions;
+    return deriveFallbackQuestions(items);
+  }, [backendApi, items]);
 
   useEffect(() => {
     document.documentElement.setAttribute('data-theme', theme);
@@ -92,12 +158,37 @@ export function App() {
         verification,
         contradictions,
         extractorMode,
+        history: changeHistory,
+        backendApi: backendApi ?? undefined,
         updatedAt: Date.now(),
       });
     } else if (!sourceText.trim()) {
       clearDraft();
     }
-  }, [paneMode, sourceText, items, verification, contradictions, extractorMode]);
+  }, [
+    paneMode,
+    sourceText,
+    items,
+    verification,
+    contradictions,
+    extractorMode,
+    changeHistory,
+    backendApi,
+  ]);
+
+  useEffect(() => {
+    // Re-seed review acknowledgements for every new analysis so a later analysis never inherits
+    // "reviewed" state from an earlier one, even when contradiction ids overlap. Keyed on the
+    // backend response, so any new /api/analyze result rebuilds the map from scratch.
+    setContradictionReviews(seedContradictionReviews(backendApi?.contradictions ?? []));
+  }, [backendApi]);
+
+  useEffect(() => {
+    // Re-seed per-question selection for every new analysis so a deselect from an earlier
+    // analysis never leaks into a later one. Keyed on the question list, which is fresh on each
+    // /api/analyze result (and rebuilds from items in the offline fallback).
+    setQuestionSelections(seedQuestionSelections(clientQuestions));
+  }, [clientQuestions]);
 
   const showToast = useCallback((msg: string) => {
     setToastMsg(msg);
@@ -125,46 +216,61 @@ export function App() {
   const handleBuildBrief = useCallback(
     async (overrideText?: string) => {
       const targetText = overrideText ?? sourceText;
-      setErrorMsg(null);
-      if (!targetText.trim()) {
-        setErrorMsg('Paste a client message or pick one of the sample chips above.');
-        return;
-      }
-
-      const prefersReduced =
-        typeof window !== 'undefined' &&
-        window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-      const stepDelay = prefersReduced ? 30 : 220;
-
-      setLoadingStage('extracting');
-      await new Promise((r) => setTimeout(r, stepDelay));
-
-      setLoadingStage('verifying');
-      await new Promise((r) => setTimeout(r, stepDelay));
+      // Ignore repeat activations while a request is already in flight. Crucially this check
+      // happens before any state reset so a second click cannot clear the current brief.
+      if (!analyzeGuardRef.current.tryAcquire()) return;
 
       try {
-        const result = await extractBrief(targetText);
-        setLoadingStage('done');
-        await new Promise((r) => setTimeout(r, prefersReduced ? 20 : 140));
-
-        setSourceText(targetText);
-        setItems(result.items);
-        setVerification(result.verification);
-        setContradictions(result.contradictions ?? []);
-        setExtractorMode(result.extractorMode);
-        setPaneMode('analyzed');
-        setStatusFilter('all');
-        setActiveTab('brief');
-        setMobilePane('brief');
-        setActiveItemId(null);
-        setLoadingStage('idle');
-      } catch (err) {
-        setLoadingStage('idle');
-        if (err instanceof ExtractionError) {
-          setErrorMsg(err.message);
-        } else {
-          setErrorMsg('Something went wrong while verifying the brief. Please try again.');
+        setErrorMsg(null);
+        setApiFallback(null);
+        setBackendApi(null);
+        if (!targetText.trim()) {
+          setErrorMsg('Paste a client message or pick one of the sample chips above.');
+          return;
         }
+
+        const prefersReduced =
+          typeof window !== 'undefined' &&
+          window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+        const stepDelay = prefersReduced ? 30 : 220;
+
+        setLoadingStage('extracting');
+        await new Promise((r) => setTimeout(r, stepDelay));
+
+        setLoadingStage('verifying');
+        await new Promise((r) => setTimeout(r, stepDelay));
+
+        try {
+          const result = await extractBrief(targetText);
+          setLoadingStage('done');
+          await new Promise((r) => setTimeout(r, prefersReduced ? 20 : 140));
+
+          setSourceText(targetText);
+          setItems(result.items);
+          setVerification(result.verification);
+          setContradictions(result.contradictions ?? []);
+          setExtractorMode(result.extractorMode);
+          setApiFallback(result.fallback ?? null);
+          setBackendApi(result.api ?? null);
+          // A new analysis starts with a clean change history so it never inherits the
+          // decisions of a previous analysis.
+          setChangeHistory(normalizeHistory(null));
+          setPaneMode('analyzed');
+          setStatusFilter('all');
+          setActiveTab('brief');
+          setMobilePane('brief');
+          setActiveItemId(null);
+          setLoadingStage('idle');
+        } catch (err) {
+          setLoadingStage('idle');
+          if (err instanceof ExtractionError) {
+            setErrorMsg(err.message);
+          } else {
+            setErrorMsg('Something went wrong while verifying the brief. Please try again.');
+          }
+        }
+      } finally {
+        analyzeGuardRef.current.release();
       }
     },
     [sourceText]
@@ -209,28 +315,36 @@ export function App() {
     );
   };
 
+  // Local reviewed/undo acknowledgement for a backend contradiction (never mutates backend data).
+  const handleToggleContradictionReview = useCallback((id: string) => {
+    setContradictionReviews((prev) => toggleContradictionReview(prev, id));
+  }, []);
+
   const handleSelectItem = (itemId: string) => {
     setActiveItemId(itemId);
     setActiveTab('brief');
   };
 
   const handleAcceptReplyProposal = (proposal: ReplyUpdateProposal) => {
-    const nextStatus: BriefStatus =
-      proposal.proposed_label === 'Confirmed' ? 'confirmed' : 'unclear';
-    setItems((prev) =>
-      prev.map((item) =>
-        item.id === proposal.item_id
-          ? {
-              ...item,
-              value: proposal.proposed_text,
-              status: nextStatus,
-              reply_quote: proposal.reply_quote,
-              edited_by_user: true,
-            }
-          : item
-      )
-    );
+    // Apply the item transition and record the immutable decision together so the two can never
+    // disagree about the item's real prior state.
+    const next = applyAcceptedProposal(items, changeHistory, proposal, Date.now());
+    setItems(next.items);
+    setChangeHistory(next.history);
     showToast('Brief updated from verified reply');
+  };
+
+  // A user rejecting a proposal: record the decision only. The brief item is never changed.
+  const handleRejectReplyProposal = (proposal: ReplyUpdateProposal) => {
+    const item = items.find((i) => i.id === proposal.item_id) ?? null;
+    setChangeHistory((prev) => recordRejectedProposal(prev, item, proposal, null, Date.now()));
+    showToast('Proposal rejected');
+  };
+
+  // Record freshly-verified proposals as pending so they appear in the change history while
+  // still awaiting a decision. Nothing is applied to the brief here.
+  const handleProposalsVerified = (proposals: ReplyUpdateProposal[]) => {
+    setChangeHistory((prev) => recordPendingProposals(prev, items, proposals));
   };
 
   const handleTabKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
@@ -253,15 +367,79 @@ export function App() {
   const unclearCount = items.filter((i) => i.status === 'unclear').length;
   const missingCount = items.filter((i) => i.status === 'missing').length;
   const openQuestionsCount = unclearCount + missingCount;
+  // Backend-verified contradiction count (0 in offline/demo mode, which detects none).
+  const backendContradictionCount = backendApi?.contradictions.length ?? 0;
 
   const liveMetrics = useMemo(
-    () => computeBriefMetrics(items, verification),
-    [items, verification]
+    () =>
+      // Backend metrics are the source of truth when the API supplied them; only the
+      // offline fallback (no backend response) recomputes metrics from flattened items.
+      backendApi ? toBriefMetrics(backendApi.metrics) : computeBriefMetrics(items, verification),
+    [backendApi, items, verification]
   );
 
-  const draftedMessage = useMemo(
-    () => draftClientMessage(items, messageTone),
-    [items, messageTone]
+  // Read-only overlay over the immutable backend analysis. Accepted reply decisions live in
+  // `changeHistory` (persisted with the draft), so this stays consistent across reloads without
+  // rewriting the analysis snapshot or introducing a storage migration.
+  const acceptedChanges = useMemo(
+    () => deriveAcceptedChangesOverlay(backendApi, changeHistory),
+    [backendApi, changeHistory]
+  );
+
+  // The existing client message: the backend-generated channel message for the active tone when
+  // the API supplied one, otherwise the local recap composer. This stays independent of the
+  // per-question selection so the normal online flow is never bypassed.
+  const clientMessage = useMemo(
+    () => resolveClientMessage(backendApi?.messages ?? null, items, messageTone),
+    [backendApi, items, messageTone]
+  );
+
+  // The selected-questions message, composed only from the client questions the user kept. Empty
+  // when nothing is selected, so copy/share of it can be guarded independently of the client
+  // message.
+  const questionMessage = useMemo(
+    () => buildQuestionMessage(selectQuestions(clientQuestions, questionSelections), messageTone),
+    [clientQuestions, questionSelections, messageTone]
+  );
+
+  // Flip one question's selection. Anything not explicitly `false` counts as selected, so a
+  // question that was never toggled deselects on first click and re-selects on the next.
+  const handleToggleQuestion = useCallback((id: string) => {
+    setQuestionSelections((prev) => ({ ...prev, [id]: prev[id] === false }));
+  }, []);
+
+  const handleSelectAllQuestions = useCallback(() => {
+    setQuestionSelections(seedQuestionSelections(clientQuestions));
+  }, [clientQuestions]);
+
+  const handleClearAllQuestions = useCallback(() => {
+    const cleared: Record<string, boolean> = {};
+    for (const question of clientQuestions) cleared[question.id] = false;
+    setQuestionSelections(cleared);
+  }, [clientQuestions]);
+
+  // Deep-link sharing helpers, parameterised by message so the client message (sticky bar) and the
+  // selected-questions message (composer) each share their own content. WhatsApp opens a new tab;
+  // sms:/mailto: are navigated in place, matching the Round1 behaviour.
+  const shareViaWhatsApp = useCallback((message: string) => {
+    const url = buildWhatsAppShareUrl(message);
+    if (url) window.open(url, '_blank', 'noopener,noreferrer');
+  }, []);
+
+  const shareViaSms = useCallback((message: string) => {
+    const url = buildSmsShareUrl(message);
+    if (url) window.location.href = url;
+  }, []);
+
+  const shareViaEmail = useCallback((message: string) => {
+    const url = buildEmailShareUrl(message);
+    if (url) window.location.href = url;
+  }, []);
+
+  // Backend next-best-action guidance; null when the backend returned none (never invented).
+  const guidanceSummary = useMemo(
+    () => summarizeGuidance(backendApi?.guidance ?? null),
+    [backendApi]
   );
 
   return (
@@ -365,6 +543,7 @@ export function App() {
                 if (errorMsg) setErrorMsg(null);
               }}
               onBuildBrief={handleBuildBrief}
+              isBuilding={loadingStage !== 'idle'}
               onSwitchToEdit={() => setPaneMode('input')}
               onSelectItem={handleSelectItem}
               onHoverItem={setHoveredItemId}
@@ -427,14 +606,96 @@ export function App() {
               </div>
             ) : (
               <>
+                {apiFallback && (
+                  <div
+                    role="status"
+                    aria-live="polite"
+                    className="rounded-lg border px-3 py-2 flex items-start gap-2 shrink-0"
+                    style={{
+                      backgroundColor: 'var(--status-unclear-bg)',
+                      borderColor: 'var(--status-unclear-border)',
+                      color: 'var(--status-unclear-fg)',
+                    }}
+                  >
+                    <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" aria-hidden />
+                    <p className="text-xs leading-relaxed">
+                      <strong>Offline fallback.</strong> {apiFallback.message} These results come
+                      from the local verifier, not the BriefReady API.
+                    </p>
+                  </div>
+                )}
+
                 {verification && (
                   <TrustBar
                     verification={verification}
                     metrics={liveMetrics}
                     extractorMode={extractorMode}
+                    staleAcceptedCount={acceptedChanges.acceptedCount}
                     onFocusItem={handleSelectItem}
                     onReplayCatch={() => setReplayKey((k) => k + 1)}
                   />
+                )}
+
+                {guidanceSummary && (
+                  <div
+                    role="status"
+                    aria-live="polite"
+                    className="rounded-lg border px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 shrink-0"
+                    style={{
+                      backgroundColor: 'var(--accent-primary-soft)',
+                      borderColor: 'var(--accent-primary-border)',
+                    }}
+                  >
+                    <div className="flex items-start gap-2 min-w-0">
+                      <Lightbulb
+                        className="w-4 h-4 shrink-0 mt-0.5"
+                        style={{ color: 'var(--accent-primary)' }}
+                        aria-hidden
+                      />
+                      <div className="min-w-0">
+                        <p
+                          className="text-xs leading-relaxed"
+                          style={{ color: 'var(--ink-primary)' }}
+                        >
+                          <strong>{guidanceSummary.stageLabel}.</strong>{' '}
+                          {guidanceSummary.nextAction}
+                        </p>
+                        {acceptedChanges.hasAcceptedChanges && (
+                          <p
+                            className="text-[11px] leading-relaxed mt-0.5"
+                            style={{ color: 'var(--ink-muted)' }}
+                          >
+                            Guidance is from the original analysis and does not include accepted
+                            reply changes. Re-analyse for updated next steps.
+                          </p>
+                        )}
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-2 shrink-0">
+                      <span
+                        className="text-[11px] font-semibold px-2 py-0.5 rounded-full border"
+                        style={{
+                          backgroundColor: 'var(--bg-surface)',
+                          borderColor: 'var(--border-strong)',
+                          color: 'var(--ink-secondary)',
+                        }}
+                      >
+                        {guidanceSummary.mustAskRemaining} must-ask left
+                      </span>
+                      {guidanceSummary.readyToSend && (
+                        <span
+                          className="text-[11px] font-semibold px-2 py-0.5 rounded-full border"
+                          style={{
+                            color: 'var(--status-confirmed-fg)',
+                            backgroundColor: 'var(--status-confirmed-bg)',
+                            borderColor: 'var(--status-confirmed-border)',
+                          }}
+                        >
+                          Ready to send
+                        </span>
+                      )}
+                    </div>
+                  </div>
                 )}
 
                 {/* Filter Pills (All · Confirmed · Unclear · Missing) */}
@@ -591,6 +852,18 @@ export function App() {
                     >
                       <FileCheck2 className="w-4 h-4" aria-hidden />
                       Draft Brief
+                      {backendContradictionCount > 0 && (
+                        <span
+                          className="text-xs px-2 py-0.5 rounded-full font-bold"
+                          style={{
+                            backgroundColor: 'var(--status-unclear-fg)',
+                            color: '#FFFFFF',
+                          }}
+                          title={`${backendContradictionCount} backend contradiction(s) detected`}
+                        >
+                          {backendContradictionCount}
+                        </span>
+                      )}
                     </button>
 
                     <button
@@ -628,15 +901,36 @@ export function App() {
                     {activeTab === 'questions' && (
                       <ClientQuestionsTab
                         items={items}
+                        questions={backendApi?.questions ?? null}
+                        selections={questionSelections}
+                        onToggleQuestion={handleToggleQuestion}
+                        onSelectAllQuestions={handleSelectAllQuestions}
+                        onClearAllQuestions={handleClearAllQuestions}
+                        previewText={questionMessage}
+                        previewTone={messageTone}
                         onCopyText={handleCopy}
+                        onShareWhatsApp={shareViaWhatsApp}
+                        onShareSms={shareViaSms}
+                        onShareEmail={shareViaEmail}
                         onOpenReplyMerger={() => setReplyModalOpen(true)}
                         copiedKey={copiedKey}
+                        analysisStale={acceptedChanges.hasAcceptedChanges}
+                        affectedIds={acceptedChanges.affectedQuestionIds}
                       />
                     )}
                     {activeTab === 'brief' && (
                       <DraftBriefTab
                         items={items}
-                        contradictions={contradictions}
+                        briefFields={backendApi?.brief_fields ?? null}
+                        analysisOverlay={acceptedChanges}
+                        backendContradictions={backendApi?.contradictions ?? null}
+                        backendItems={backendApi?.items ?? null}
+                        backendQuestions={backendApi?.questions ?? null}
+                        contradictionReviews={contradictionReviews}
+                        onToggleContradictionReview={handleToggleContradictionReview}
+                        onOpenContradictionQuestion={() => setActiveTab('questions')}
+                        changeHistory={changeHistory}
+                        onOpenReplyMerger={() => setReplyModalOpen(true)}
                         statusFilter={statusFilter}
                         activeItemId={activeItemId}
                         hoveredItemId={hoveredItemId}
@@ -650,6 +944,8 @@ export function App() {
                     {activeTab === 'deliverables' && (
                       <DeliverablesTab
                         items={items}
+                        checklist={backendApi?.checklist ?? null}
+                        affectedIds={acceptedChanges.affectedChecklistIds}
                         onToggleCheck={handleToggleCheck}
                         onCopyChecklist={(md) => handleCopy(md, 'checklist')}
                         copiedKey={copiedKey}
@@ -665,6 +961,53 @@ export function App() {
                       borderColor: 'var(--border-subtle)',
                     }}
                   >
+                    {/* On-screen preview of the existing client message so the tone selector,
+                        copy and share actions act on something the user can see. Distinct from the
+                        selected-questions message in the Client Questions tab. */}
+                    <div className="w-full">
+                      <div className="flex flex-wrap items-center gap-1.5 mb-1">
+                        <span
+                          className="text-[10px] font-bold uppercase tracking-[0.1em]"
+                          style={{ color: 'var(--ink-muted)' }}
+                        >
+                          Client message
+                        </span>
+                        <span
+                          className="text-[10px] font-semibold px-1.5 py-0.5 rounded-full border"
+                          style={{
+                            color: 'var(--ink-secondary)',
+                            backgroundColor: 'var(--bg-surface)',
+                            borderColor: 'var(--border-subtle)',
+                          }}
+                        >
+                          {MESSAGE_TONE_LABELS[messageTone]}
+                        </span>
+                      </div>
+                      {acceptedChanges.hasAcceptedChanges && (
+                        <p
+                          className="text-[10px] leading-relaxed mb-1"
+                          style={{ color: 'var(--status-unclear-fg)' }}
+                        >
+                          This message is from the original analysis; accepted reply changes are not
+                          reflected. Re-analyse to regenerate it.
+                        </p>
+                      )}
+                      <div
+                        className="rounded-lg border px-2.5 py-2 max-h-28 overflow-y-auto"
+                        style={{
+                          backgroundColor: 'var(--bg-canvas)',
+                          borderColor: 'var(--border-subtle)',
+                        }}
+                      >
+                        <pre
+                          className="whitespace-pre-wrap break-words text-xs font-sans m-0"
+                          style={{ color: 'var(--ink-secondary)' }}
+                        >
+                          {clientMessage}
+                        </pre>
+                      </div>
+                    </div>
+
                     <div className="flex items-center gap-2">
                       <span className="text-xs font-semibold" style={{ color: 'var(--ink-secondary)' }}>
                         Tone:
@@ -706,6 +1049,20 @@ export function App() {
                           <Mail className="w-3.5 h-3.5" aria-hidden />
                           Email
                         </button>
+                        <button
+                          type="button"
+                          onClick={() => setMessageTone('sms')}
+                          aria-pressed={messageTone === 'sms'}
+                          className="inline-flex items-center gap-1.5 text-xs font-semibold px-2.5 py-1 rounded-md cursor-pointer transition-colors"
+                          style={{
+                            backgroundColor:
+                              messageTone === 'sms' ? 'var(--accent-primary)' : 'transparent',
+                            color: messageTone === 'sms' ? '#FFFFFF' : 'var(--ink-secondary)',
+                          }}
+                        >
+                          <Smartphone className="w-3.5 h-3.5" aria-hidden />
+                          SMS
+                        </button>
                       </div>
                     </div>
 
@@ -724,9 +1081,50 @@ export function App() {
                         Merge reply
                       </button>
 
+                      <div
+                        role="group"
+                        aria-label="Share client message"
+                        className="inline-flex rounded-lg p-0.5 border"
+                        style={{
+                          backgroundColor: 'var(--bg-surface)',
+                          borderColor: 'var(--border-strong)',
+                        }}
+                      >
+                        <button
+                          type="button"
+                          onClick={() => shareViaWhatsApp(clientMessage)}
+                          aria-label="Share client message on WhatsApp"
+                          className="inline-flex items-center gap-1 text-xs font-semibold px-2.5 py-1 rounded-md cursor-pointer transition-colors hover:opacity-80"
+                          style={{ color: 'var(--ink-secondary)' }}
+                        >
+                          <MessageSquare className="w-3.5 h-3.5" aria-hidden />
+                          WhatsApp
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => shareViaSms(clientMessage)}
+                          aria-label="Share client message by SMS"
+                          className="inline-flex items-center gap-1 text-xs font-semibold px-2.5 py-1 rounded-md cursor-pointer transition-colors hover:opacity-80"
+                          style={{ color: 'var(--ink-secondary)' }}
+                        >
+                          <Smartphone className="w-3.5 h-3.5" aria-hidden />
+                          SMS
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => shareViaEmail(clientMessage)}
+                          aria-label="Share client message by email"
+                          className="inline-flex items-center gap-1 text-xs font-semibold px-2.5 py-1 rounded-md cursor-pointer transition-colors hover:opacity-80"
+                          style={{ color: 'var(--ink-secondary)' }}
+                        >
+                          <Mail className="w-3.5 h-3.5" aria-hidden />
+                          Email
+                        </button>
+                      </div>
+
                       <button
                         type="button"
-                        onClick={() => handleCopy(draftedMessage, 'sticky-client-msg')}
+                        onClick={() => handleCopy(clientMessage, 'sticky-client-msg')}
                         className="inline-flex items-center gap-1.5 text-xs font-semibold px-3.5 py-1.5 rounded-lg text-white cursor-pointer transition-colors"
                         style={{
                           backgroundColor:
@@ -738,7 +1136,13 @@ export function App() {
                         {copiedKey === 'sticky-client-msg' ? (
                           <>
                             <Check className="w-3.5 h-3.5" aria-hidden />
-                            Copied {messageTone === 'whatsapp' ? 'WhatsApp' : 'Email'} message
+                            Copied{' '}
+                            {messageTone === 'whatsapp'
+                              ? 'WhatsApp'
+                              : messageTone === 'sms'
+                                ? 'SMS'
+                                : 'Email'}{' '}
+                            message
                           </>
                         ) : (
                           <>
@@ -774,8 +1178,11 @@ export function App() {
       <ReplyMergerModal
         isOpen={replyModalOpen}
         items={items}
+        questions={backendApi?.questions ?? []}
         onClose={() => setReplyModalOpen(false)}
         onAcceptProposal={handleAcceptReplyProposal}
+        onRejectProposal={handleRejectReplyProposal}
+        onProposalsVerified={handleProposalsVerified}
       />
 
       {toastMsg && (
