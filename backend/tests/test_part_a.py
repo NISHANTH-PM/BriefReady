@@ -55,7 +55,12 @@ def test_a1_llm_failure_falls_back_to_rules_with_meta_mode() -> None:
     assert ver.mode == "rules_fallback"
     assert ver.fallback_reason is not None
     assert "ReadTimeout" in ver.fallback_reason
-    assert any(item.label == "Confirmed" and item.quote for item in ver.verified_items)
+    # Rules fallback still returns grounded items, but an unavailable checker must
+    # never leave an unverified claim Confirmed.
+    assert ver.verified_items
+    assert all(item.quote for item in ver.verified_items)
+    assert not any(item.label == "Confirmed" for item in ver.verified_items)
+    assert "CLAIM_CHECKER_UNAVAILABLE" in ver.telemetry.error_codes
 
     # Reply merger also falls back cleanly instead of 500
     open_items = [

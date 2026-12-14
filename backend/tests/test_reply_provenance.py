@@ -9,7 +9,7 @@ import pytest
 from app.llm_client import MockLLMClient, OpenAICompatibleLLMClient
 from app.reply_merger import merge_client_reply
 from app.schemas import BriefItem, ProposedItem, QuestionItem
-from app.validators import validate_item
+from app.validators import find_relative_dates, validate_item
 
 
 def _deadline_item() -> BriefItem:
@@ -261,7 +261,7 @@ def test_previous_launch_date_does_not_answer_a_next_launch_question() -> None:
         questions=[_question("q-next", "m-deadline", "What is the next launch date?")],
     )
 
-    assert response.proposed_updates[0].source_question_id is None
+    assert response.proposed_updates == []
 
 
 def test_past_tense_launch_date_does_not_answer_a_next_launch_question() -> None:
@@ -272,7 +272,7 @@ def test_past_tense_launch_date_does_not_answer_a_next_launch_question() -> None
         questions=[_question("q-next", "m-deadline", "What is the next launch date?")],
     )
 
-    assert response.proposed_updates[0].source_question_id is None
+    assert response.proposed_updates == []
 
 
 def test_next_event_remains_future_facing_when_question_uses_was() -> None:
@@ -283,7 +283,7 @@ def test_next_event_remains_future_facing_when_question_uses_was() -> None:
         questions=[_question("q-next", "m-deadline", "What date was the next launch?")],
     )
 
-    assert response.proposed_updates[0].source_question_id is None
+    assert response.proposed_updates == []
 
 
 def test_historical_launch_date_can_answer_a_historical_question() -> None:
@@ -305,7 +305,7 @@ def test_ambiguous_date_options_remain_unprovenanced() -> None:
         questions=[_question("q-next", "m-deadline", "What is the next launch date?")],
     )
 
-    assert response.proposed_updates[0].source_question_id is None
+    assert response.proposed_updates == []
 
 
 def test_incidental_target_word_does_not_answer_target_audience_question() -> None:
@@ -633,8 +633,154 @@ def test_unrelated_calendar_date_does_not_answer_the_launch_question() -> None:
         questions=[_question("q-deadline", "m-deadline")],
     )
 
+    assert response.proposed_updates == []
+
+
+def test_greennest_mobile_target_and_kickoff_answers_map_to_their_open_items() -> None:
+    items = [
+        BriefItem(
+            id="gn-mobile",
+            label="Unclear",
+            category="Vague Terms",
+            text='The mobile page-load target for "fast" is not specified.',
+            quote="load fast on mobile",
+            detail_keys=["design_style"],
+        ),
+        BriefItem(
+            id="gn-kickoff",
+            label="Missing",
+            category="Dates",
+            text="Project kickoff timing is not specified.",
+            detail_keys=["deadline"],
+            temporal_role="commitment",
+        ),
+    ]
+    questions = [
+        _question(
+            "q-mobile",
+            "gn-mobile",
+            'What is the measurable mobile page-load target for "fast"?',
+        ),
+        _question(
+            "q-kickoff",
+            "gn-kickoff",
+            "When can the project kickoff/start?",
+        ),
+    ]
+    reply = (
+        "1. Mobile pages must load within 2.5 seconds on a typical mobile connection.\n"
+        "2. We can kick off within the next two business days."
+    )
+
+    response = merge_client_reply(items, reply, MockLLMClient(), questions=questions)
+    proposals = {proposal.item_id: proposal for proposal in response.proposed_updates}
+
+    assert set(proposals) == {"gn-mobile", "gn-kickoff"}
+    assert proposals["gn-mobile"].reply_quote == (
+        "Mobile pages must load within 2.5 seconds on a typical mobile connection."
+    )
+    assert proposals["gn-mobile"].proposed_label == "Confirmed"
+    assert proposals["gn-mobile"].source_question_id == "q-mobile"
+    assert proposals["gn-kickoff"].reply_quote == (
+        "We can kick off within the next two business days."
+    )
+    assert proposals["gn-kickoff"].proposed_label == "Unclear"
+    assert proposals["gn-kickoff"].source_question_id == "q-kickoff"
+    assert all(proposal.reply_quote in reply for proposal in response.proposed_updates)
+    assert all(item.label != "Confirmed" for item in response.items)
+
+
+@pytest.mark.parametrize(
+    "reply",
+    [
+        "We can start within the next 2 business days.",
+        "Kickoff is in five business days.",
+    ],
+)
+def test_business_day_kickoff_answers_are_relative_and_remain_unclear(reply: str) -> None:
+    item = BriefItem(
+        id="gn-kickoff",
+        label="Missing",
+        category="Deadline",
+        text="Project kickoff timing is not specified.",
+        detail_keys=["deadline"],
+        temporal_role="commitment",
+    )
+    question = _question(
+        "q-kickoff",
+        "gn-kickoff",
+        "When can the project kickoff/start?",
+    )
+
+    response = merge_client_reply([item], reply, MockLLMClient(), questions=[question])
+
     assert len(response.proposed_updates) == 1
-    assert response.proposed_updates[0].source_question_id is None
+    proposal = response.proposed_updates[0]
+    assert proposal.item_id == "gn-kickoff"
+    assert proposal.reply_quote == reply
+    assert proposal.proposed_label == "Unclear"
+    assert proposal.source_question_id == "q-kickoff"
+    assert find_relative_dates(reply) == []
+
+
+def test_business_day_first_draft_answer_matches_its_linked_delivery_question() -> None:
+    item = BriefItem(
+        id="delivery",
+        label="Missing",
+        category="Dates",
+        text="The first draft timing is not specified.",
+        detail_keys=["deadline"],
+        temporal_role="commitment",
+    )
+    question = _question(
+        "q-delivery",
+        "delivery",
+        "When will the first draft be ready?",
+    )
+    reply = "The first draft should be ready in five business days."
+
+    response = merge_client_reply([item], reply, MockLLMClient(), questions=[question])
+
+    assert len(response.proposed_updates) == 1
+    proposal = response.proposed_updates[0]
+    assert response.sentences[0].text == reply
+    assert proposal.reply_quote == reply
+    assert (proposal.start_offset, proposal.end_offset) == (0, len(reply))
+    assert proposal.proposed_label == "Unclear"
+    assert proposal.source_question_id == "q-delivery"
+
+
+def test_unrelated_business_day_date_does_not_answer_first_draft_question() -> None:
+    item = BriefItem(
+        id="delivery",
+        label="Missing",
+        category="Dates",
+        text="The first draft timing is not specified.",
+        detail_keys=["deadline"],
+        temporal_role="commitment",
+    )
+    question = _question(
+        "q-delivery",
+        "delivery",
+        "When will the first draft be ready?",
+    )
+    reply = "The Figma files should be ready in five business days."
+
+    response = merge_client_reply([item], reply, MockLLMClient(), questions=[question])
+
+    assert response.proposed_updates == []
+
+
+def test_temporal_reply_skips_other_event_and_finds_the_matching_deadline() -> None:
+    item = _deadline_item()
+    question = _question("q-deadline", item.id, "What is the target launch date?")
+    reply = "Figma files arrive October 10. Our launch date is October 18."
+
+    response = merge_client_reply([item], reply, MockLLMClient(), questions=[question])
+
+    assert len(response.proposed_updates) == 1
+    assert response.proposed_updates[0].reply_quote == "Our launch date is October 18."
+    assert response.proposed_updates[0].source_question_id == "q-deadline"
 
 
 def test_broad_budget_mention_without_an_amount_is_not_provenance() -> None:
@@ -1089,6 +1235,35 @@ def test_measurable_fast_speed_requirement_is_confirmed() -> None:
     assert proposal.proposed_label == "Confirmed"
     assert proposal.reply_quote == reply
     assert proposal.source_question_id == "q-fast"
+
+
+def test_speed_metric_does_not_match_an_unrelated_premium_item() -> None:
+    items = [
+        BriefItem(
+            id="u-premium",
+            label="Unclear",
+            category="Vague term",
+            text='"premium" needs concrete criteria',
+            quote="feel premium",
+            detail_keys=["design_style"],
+        ),
+        BriefItem(
+            id="u-fast",
+            label="Unclear",
+            category="Vague term",
+            text='"fast" needs a measurable target',
+            quote="load fast on mobile",
+            detail_keys=["design_style"],
+        ),
+    ]
+
+    response = merge_client_reply(
+        items,
+        "Fast means the mobile pages load within 2.5 seconds.",
+        MockLLMClient(),
+    )
+
+    assert [proposal.item_id for proposal in response.proposed_updates] == ["u-fast"]
 
 
 def test_concrete_premium_modern_clean_specifications_are_confirmed() -> None:

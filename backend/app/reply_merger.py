@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import re
 
-from app.llm_client import BaseLLMClient
+from app.llm_client import BaseLLMClient, resolve_actual_provider
 from app.rules_extractor import _question_is_addressed, extract_reply_updates_with_rules
 from app.sanitiser import sanitise_input
 from app.schemas import (
@@ -250,16 +250,21 @@ def merge_client_reply(
             proposed_updates=[],
             rejected_updates=[],
             items=unchanged_items,
+            meta={"provider": "none", "actual_provider": "none",
+                  "rules_fallback_used": False, "provider_attempts": []},
         )
 
+    llm_failed = False
     try:
-        raw_proposals, _ = llm_client.extract_reply_updates(
+        raw_proposals, reply_tokens = llm_client.extract_reply_updates(
             open_items=open_items,
             wrapped_reply=sanitised.wrapped_prompt,
             sentences=sentences,
             questions=question_snapshot,
         )
-    except Exception:
+    except Exception as exc:
+        llm_failed = True
+        reply_tokens = int(getattr(exc, "token_usage", 0) or 0)
         raw_proposals = []
 
     items_by_id = {item.id: item for item in open_items}
@@ -280,6 +285,7 @@ def merge_client_reply(
         answered_item_ids=answered_item_ids,
         blocked_sentence_spans=blocked_sentence_spans,
     )
+    llm_verified_update_count = len(proposed_updates)
 
     # Run deterministic fallback for genuinely unanswered open items (when LLM output is
     # empty, partial, or rejected for ordinary validation reasons), excluding any reply
@@ -306,9 +312,30 @@ def merge_client_reply(
             answered_item_ids=answered_item_ids,
         )
 
+    rules_fallback_used = bool(llm_failed or (remaining_open_items and fallback_sentences))
+    rules_only_result = llm_failed or (
+        llm_client.provider_name != "mock"
+        and rules_fallback_used
+        and llm_verified_update_count == 0
+    )
+    actual_provider = resolve_actual_provider(llm_client, rules_fallback=rules_only_result)
+
     return MergeReplyResponse(
         sentences=sentences,
         proposed_updates=proposed_updates,
         rejected_updates=rejected_updates,
         items=unchanged_items,
+        meta={
+            "provider": actual_provider,
+            "actual_provider": actual_provider,
+            "rules_fallback_used": rules_fallback_used,
+            "fallback_reason": "provider_error" if llm_failed else None,
+            "token_usage": {"total_tokens": reply_tokens},
+            "provider_attempts": [
+                {"provider": a.provider, "operation": a.operation, "outcome": a.outcome,
+                 "status_code": a.status_code, "latency_ms": a.latency_ms,
+                 "tokens": a.tokens, "error_type": a.error_type}
+                for a in getattr(llm_client, "all_provider_attempts", ())
+            ],
+        },
     )

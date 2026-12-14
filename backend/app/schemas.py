@@ -17,6 +17,11 @@ ErrorCode = Literal[
     "NUMBER_MISMATCH",
     "VAGUE_TERM_CONFIRMED",
     "CLAIM_NOT_SUPPORTED",
+    "CLAIM_CHECKER_UNAVAILABLE",
+    "CLAIM_PROVIDER_UNAVAILABLE",
+    "CLAIM_CHECKER_TIMEOUT",
+    "CLAIM_CHECKER_INVALID_RESPONSE",
+    "CLAIM_CHECKER_BUDGET_EXHAUSTED",
     "MISSING_HAS_QUOTE",
     "MISSING_TEMPORAL_ROLE",
     "INVALID_TEMPORAL_ROLE",
@@ -178,13 +183,20 @@ class Guidance(BaseModel):
 class AnalyzeMeta(BaseModel):
     """Execution mode and provider metadata."""
 
-    mode: Literal["llm", "rules_fallback", "mock"] = "mock"
+    mode: Literal["llm", "mixed", "rules_fallback", "mock"] = "mock"
     provider: str = "mock"
     extractor_model: str = ""
     checker_model: str = ""
     fallback_reason: str | None = None
     project_type: str = "website"
     validation_diagnostics: list[dict[str, Any]] = Field(default_factory=list)
+    primary_provider: str | None = None
+    secondary_provider: str | None = None
+    actual_provider: str | None = None
+    provider_attempts: list[dict[str, Any]] = Field(default_factory=list)
+    rules_fallback_used: bool = False
+    rules_supplemented: bool = False
+    token_usage: dict[str, int] = Field(default_factory=dict)
 
 
 class PipelineTelemetry(BaseModel):
@@ -197,6 +209,7 @@ class PipelineTelemetry(BaseModel):
     stopped_reason: str = "all_passed"
     error_codes: list[str] = Field(default_factory=list)
     validation_diagnostics: list[dict[str, Any]] = Field(default_factory=list)
+    provider_attempts: list[dict[str, Any]] = Field(default_factory=list)
 
 
 class AnalyzeResponse(BaseModel):
@@ -265,6 +278,7 @@ class MergeReplyResponse(BaseModel):
     proposed_updates: list[ProposedUpdate]
     rejected_updates: list[RejectedClaim] = Field(default_factory=list)
     items: list[BriefItem]
+    meta: dict[str, Any] = Field(default_factory=dict)
 
 
 class HealthResponse(BaseModel):
@@ -280,3 +294,8 @@ class HealthResponse(BaseModel):
     fallback_available: bool = True
     fallback_mode: str = "rules_fallback"
     llm_configured: bool = False
+    configuration_state: str = "mock"
+    primary_provider: str | None = None
+    secondary_provider: str | None = None
+    secondary_configured: bool = False
+    reachability: str = "unknown"

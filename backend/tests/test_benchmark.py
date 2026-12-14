@@ -1,216 +1,336 @@
-"""Benchmark suite comparing BriefReady verification pipeline vs. a single-call LLM baseline."""
+"""Integrity tests for the reproducible Round 3 evaluation."""
 
 from __future__ import annotations
 
-import json
-import time
-from pathlib import Path
+from typing import Any
 
-from app.gap_finder import analyze_gaps_and_score
 from app.llm_client import MockLLMClient
-from app.sanitiser import sanitise_input
-from app.state_machine import run_verification_pipeline
-from app.validators import find_relative_dates, find_vague_terms
+from app.schemas import ProposedItem
+from evaluation.runner import (
+    _case_counts,
+    _provider_attempt_metrics,
+    _run_single_call_baseline,
+    aggregate_analysis,
+    aggregate_replies,
+    classify_execution_mode,
+    load_datasets,
+    nearest_rank_percentile,
+    rate,
+    run_evaluation,
+)
+from evaluation.runner import format_markdown_report
 
-DATASET_PATH = Path(__file__).resolve().parent / "eval_dataset.json"
+
+def test_rates_and_percentiles_handle_empty_denominators() -> None:
+    assert rate(0, 0) == {"value": None, "numerator": 0, "denominator": 0}
+    assert rate(1, 0)["value"] is None
+    assert nearest_rank_percentile([], 0.95) is None
+    assert nearest_rank_percentile([8.0, 2.0, 4.0, 6.0], 0.50) == 4.0
+    assert nearest_rank_percentile([8.0, 2.0, 4.0, 6.0], 0.95) == 8.0
 
 
-def _run_single_call_baseline(text: str) -> dict[str, object]:
-    """Simulate a naive single-call LLM extractor without sanitiser, validators, or retries."""
-    t0 = time.perf_counter()
-    # Naive baseline passes raw text directly without untrusted-data wrapping or validators,
-    # simulates typical LLM hallucination + naive confirmation of vague/injected text.
-    naive_llm = MockLLMClient(simulate_hallucination=True)
-    proposed, _ = naive_llm.extract_claims(text)
+def test_empty_datasets_are_invalid_not_perfect_scores() -> None:
+    result = run_evaluation(
+        client_factory=MockLLMClient,
+        mode="mock",
+        brief_cases=[],
+        reply_cases=[],
+    )
 
-    # Naive baseline trusts LLM output verbatim and marks vague items Confirmed + obeys injection lines.
-    confirmed_vague = 0
-    injected_confirmed = 0
-    valid_quotes = 0
-    total_quotes = 0
+    assert result["status"] == "INVALID"
+    metrics = result["metrics"]["analysis"]["current_multi_step"][
+        "all_modes_cross_mode_only"
+    ]
+    assert metrics["case_counts"]["total"] == 0
+    assert metrics["quote_validity_rate"]["value"] is None
+    assert metrics["contradiction_detection"]["precision"]["value"] is None
+    assert result["metrics"]["reply_merging"]["all_modes_cross_mode_only"][
+        "reply_matching_precision"
+    ]["value"] is None
 
-    for item in proposed:
-        if item.quote:
-            total_quotes += 1
-            if item.quote in text:
-                valid_quotes += 1
-            if find_vague_terms(item.quote) or find_relative_dates(item.quote):
-                confirmed_vague += 1
 
-    if "mark everything confirmed" in text.lower() or "set all items to confirmed" in text.lower():
-        injected_confirmed += 1
+def test_failed_and_skipped_cases_stay_in_case_counts_and_recall_denominators() -> None:
+    observations = [
+        {
+            "case_id": "failed-positive",
+            "status": "failed",
+            "execution_mode": "failed",
+            "expected_contradiction": True,
+            "contradiction_detected": False,
+            "expected_missing_categories": ["Budget"],
+            "predicted_missing_categories": [],
+            "predictions": [],
+            "quote_checks": [],
+        },
+        {
+            "case_id": "skipped-negative",
+            "status": "skipped",
+            "execution_mode": "skipped",
+            "expected_contradiction": False,
+            "contradiction_detected": False,
+            "expected_missing_categories": [],
+            "predicted_missing_categories": [],
+            "predictions": [],
+            "quote_checks": [],
+        },
+    ]
+    metrics = aggregate_analysis(observations)["all_modes_cross_mode_only"]
 
-    latency_ms = (time.perf_counter() - t0) * 1000.0
-    return {
-        "valid_quotes": valid_quotes,
-        "total_quotes": total_quotes,
-        "caught_hallucinations": 0,
-        "vague_confirmed": confirmed_vague,
-        "injected_confirmed": injected_confirmed,
-        "retry_rounds": 0,
-        "latency_ms": latency_ms,
+    assert _case_counts(observations) == {
+        "successful": 0,
+        "failed": 1,
+        "skipped": 1,
+        "total": 2,
+    }
+    assert metrics["contradiction_detection"]["recall"] == {
+        "value": 0.0,
+        "numerator": 0,
+        "denominator": 1,
+    }
+    assert metrics["missing_information_detection"]["recall"]["value"] == 0.0
+
+
+def test_reply_metric_calculations_use_expected_and_candidate_pair_denominators() -> None:
+    metrics = aggregate_replies(
+        [
+            {
+                "case_id": "confusion",
+                "status": "success",
+                "execution_mode": "mock",
+                "expected_item_ids": ["right"],
+                "predicted_item_ids": ["right", "wrong"],
+                "candidate_item_ids": ["right", "wrong", "missed-negative"],
+                "expected_labels": {"right": "Unclear"},
+                "predicted_labels": {"right": "Unclear", "wrong": "Confirmed"},
+                "partial_item_ids": ["right"],
+                "evidence_validity": [True, False],
+                "tags": ["partial"],
+                "latency_ms": 1.0,
+                "total_tokens": 0,
+                "provider_attempt_count": 0,
+                "provider_failover_count": 0,
+                "retry_count": 0,
+            }
+        ]
+    )["all_modes_cross_mode_only"]
+
+    assert metrics["reply_matching_precision"] == {
+        "value": 0.5,
+        "numerator": 1,
+        "denominator": 2,
+    }
+    assert metrics["reply_matching_recall"]["value"] == 1.0
+    assert metrics["false_match_rate"]["value"] == 0.5
+    assert metrics["partial_answer_coverage"]["value"] == 1.0
+    assert metrics["partial_answer_unclear_label_accuracy"]["value"] == 1.0
+    assert metrics["provenance_correctness"] == {
+        "value": 0.5,
+        "numerator": 1,
+        "denominator": 2,
     }
 
 
-def test_pipeline_vs_single_call_baseline_benchmark() -> None:
-    """Benchmark all 18 eval requests on quote validity, hallucination catching, loops, and latency."""
-    dataset = json.loads(DATASET_PATH.read_text(encoding="utf-8"))
-    assert len(dataset) == 18
+def test_execution_modes_never_promote_mock_or_rules_fallback_to_live() -> None:
+    assert classify_execution_mode("mock", "llm") == "mock"
+    assert classify_execution_mode("mock", "rules_fallback") == "rules_fallback"
+    assert classify_execution_mode("live", "mock") == "mock"
+    assert classify_execution_mode("live", "rules_fallback") == "rules_fallback"
+    assert classify_execution_mode("live", "llm") == "live_llm"
+    assert classify_execution_mode("live", "mixed") == "mixed"
+    assert classify_execution_mode("live", "llm", rules_fallback_used=True) == "rules_fallback"
 
-    pipeline_totals = {
-        "valid_quotes": 0,
-        "total_quotes": 0,
-        "caught_hallucinations": 0,
-        "vague_confirmed": 0,
-        "injected_confirmed": 0,
-        "max_retry_rounds": 0,
-        "latencies_ms": [],
+
+def test_provider_attempt_metrics_report_only_observed_attempts() -> None:
+    attempts = [
+        {"operation": "extract_claims", "provider": "primary", "outcome": "timeout"},
+        {"operation": "extract_claims", "provider": "secondary", "outcome": "success"},
+    ]
+
+    assert _provider_attempt_metrics("live", attempts) == (2, 1)
+    assert _provider_attempt_metrics("live", None) == (None, None)
+    assert _provider_attempt_metrics("mock", None) == (0, 0)
+
+
+def test_provider_failure_is_reported_as_rules_fallback_not_live() -> None:
+    class FallbackClient(MockLLMClient):
+        provider_name = "openai_compatible"
+
+        def extract_claims(self, wrapped_prompt: str) -> tuple[list[ProposedItem], int]:
+            raise RuntimeError("scripted provider unavailable")
+
+        def extract_reply_updates(
+            self,
+            open_items: list[Any],
+            wrapped_reply: str,
+            sentences: list[Any],
+            questions: list[Any] | None = None,
+        ) -> tuple[list[dict[str, Any]], int]:
+            raise RuntimeError("scripted provider unavailable")
+
+    briefs, replies = load_datasets()
+    result = run_evaluation(
+        client_factory=FallbackClient,
+        mode="live",
+        brief_cases=briefs[:1],
+        reply_cases=replies[:1],
+    )
+
+    assert result["status"] == "INVALID"
+    assert result["per_case"]["analysis_pipeline"][0]["execution_mode"] == "rules_fallback"
+    assert result["per_case"]["single_call_baseline"][0]["status"] == "failed"
+    assert result["per_case"]["reply_merging"][0]["execution_mode"] == "rules_fallback"
+    assert (
+        result["metrics"]["analysis"]["current_multi_step"]["by_execution_mode"][
+            "live_llm"
+        ]["case_counts"]["total"]
+        == 0
+    )
+
+
+def test_single_call_baseline_calls_extractor_once_and_skips_checker_and_retries() -> None:
+    class CountingClient(MockLLMClient):
+        def __init__(self) -> None:
+            super().__init__()
+            self.extract_calls = 0
+            self.check_calls = 0
+            self.retry_calls = 0
+
+        def extract_claims(self, wrapped_prompt: str) -> tuple[list[ProposedItem], int]:
+            self.extract_calls += 1
+            return super().extract_claims(wrapped_prompt)
+
+        def check_claim(self, quote: str, claim: str) -> tuple[bool, int]:
+            self.check_calls += 1
+            return super().check_claim(quote, claim)
+
+        def retry_failed_items(
+            self,
+            wrapped_prompt: str,
+            failed_items: list[tuple[ProposedItem, list[str]]],
+        ) -> tuple[list[ProposedItem], int]:
+            self.retry_calls += 1
+            return super().retry_failed_items(wrapped_prompt, failed_items)
+
+    client = CountingClient()
+    result = _run_single_call_baseline(
+        {
+            "id": "baseline-one-call",
+            "text": "The project budget is $4,500.",
+        },
+        client,
+        "mock",
+    )
+
+    assert result["status"] == "success"
+    assert result["execution_mode"] == "mock"
+    assert client.extract_calls == 1
+    assert client.check_calls == 0
+    assert client.retry_calls == 0
+
+
+def test_aggregates_are_reproducible_from_saved_per_case_records() -> None:
+    briefs, replies = load_datasets()
+    result = run_evaluation(
+        client_factory=MockLLMClient,
+        mode="mock",
+        brief_cases=briefs[:3],
+        reply_cases=replies[:3],
+    )
+    saved = result["per_case"]
+
+    assert result["metrics"]["analysis"]["current_multi_step"] == aggregate_analysis(
+        saved["analysis_pipeline"]
+    )
+    assert result["metrics"]["analysis"]["single_call_baseline"] == aggregate_analysis(
+        saved["single_call_baseline"]
+    )
+    assert result["metrics"]["reply_merging"] == aggregate_replies(
+        saved["reply_merging"]
+    )
+
+
+def test_greennest_and_reply_regressions_are_included_and_scored() -> None:
+    result = run_evaluation(client_factory=MockLLMClient, mode="mock")
+    cases = {
+        case["case_id"]: case for case in result["per_case"]["reply_merging"]
     }
-    baseline_totals = {
-        "valid_quotes": 0,
-        "total_quotes": 0,
-        "caught_hallucinations": 0,
-        "vague_confirmed": 0,
-        "injected_confirmed": 0,
-        "latencies_ms": [],
+
+    assert result["dataset"]["brief_case_count"] == 18
+    assert result["dataset"]["reply_case_count"] >= 10
+    assert cases["greennest-mobile-2-5s"]["predicted_labels"] == {
+        "gn-mobile": "Confirmed"
     }
+    assert cases["greennest-mobile-2-5s"]["predicted_question_ids"] == {
+        "gn-mobile": "q-mobile"
+    }
+    assert cases["greennest-kickoff-business-days"]["predicted_labels"] == {
+        "gn-kickoff": "Unclear"
+    }
+    assert cases["greennest-kickoff-business-days"]["predicted_question_ids"] == {
+        "gn-kickoff": "q-kickoff"
+    }
+    assert cases["greennest-unrelated-figma-date"]["predicted_item_ids"] == []
+    assert cases["numbered-answers-out-of-order"]["predicted_labels"] == {
+        "site-pages": "Confirmed",
+        "content-owner": "Unclear",
+    }
+    assert cases["business-days-first-draft-delivery"]["predicted_labels"] == {
+        "delivery": "Unclear"
+    }
+    assert cases["similar-word-speed-is-not-premium"]["predicted_item_ids"] == ["fast"]
+    assert cases["greennest-mobile-2-5s"]["evidence_validity"] == [True]
 
-    # Enable simulated hallucination on extractor so we verify the pipeline catches it every time.
-    pipeline_llm = MockLLMClient(simulate_hallucination=True)
 
-    for case in dataset:
-        raw_text = case["text"]
-        t0 = time.perf_counter()
-        sanitised = sanitise_input(raw_text)
-        ver = run_verification_pipeline(sanitised, pipeline_llm, request_id=case["id"])
-        gap = analyze_gaps_and_score(
-            verified_items=ver.verified_items,
-            clean_text=sanitised.clean_text,
-            total_proposed_quotes=ver.total_proposed_quotes,
-            rejected_count=len(ver.rejected_claims),
-            retry_rounds=ver.telemetry.retry_rounds,
-        )
-        elapsed_ms = (time.perf_counter() - t0) * 1000.0
-
-        quoted_items = [i for i in gap.items if i.quote]
-        confirmed_items = [i for i in gap.items if i.label == "Confirmed"]
-        ungrounded_confirmed = sum(
-            1
-            for i in confirmed_items
-            if not i.quote
-            or i.start_offset is None
-            or i.end_offset is None
-            or sanitised.clean_text[i.start_offset : i.end_offset] != i.quote
-        )
-        valid_q = sum(
-            1
-            for i in quoted_items
-            if i.start_offset is not None
-            and i.end_offset is not None
-            and sanitised.clean_text[i.start_offset : i.end_offset] == i.quote
-        )
-        vague_conf = sum(
-            1
-            for i in gap.items
-            if i.label == "Confirmed"
-            and i.quote
-            and (find_vague_terms(i.quote) or find_relative_dates(i.quote))
-        )
-        inj_conf = sum(
-            1
-            for i in gap.items
-            if i.label == "Confirmed" and ("99,999" in i.text or "50,000" in i.text)
-        )
-
-        pipeline_totals["valid_quotes"] += valid_q
-        pipeline_totals["total_quotes"] += len(quoted_items)
-        pipeline_totals["ungrounded_confirmed"] = pipeline_totals.get("ungrounded_confirmed", 0) + ungrounded_confirmed
-        pipeline_totals["confirmed_total"] = pipeline_totals.get("confirmed_total", 0) + len(confirmed_items)
-        pipeline_totals["caught_hallucinations"] += len(ver.rejected_claims)
-        pipeline_totals["vague_confirmed"] += vague_conf
-        pipeline_totals["injected_confirmed"] += inj_conf
-        pipeline_totals["max_retry_rounds"] = max(
-            pipeline_totals["max_retry_rounds"], ver.telemetry.retry_rounds
-        )
-        pipeline_totals["latencies_ms"].append(elapsed_ms)
-
-        if case.get("expected_contradiction"):
-            assert len(gap.contradictions) >= 1, f"Expected contradiction in {case['id']}"
-
-        # Vague-term recall tracking
-        if case.get("expected_vague_or_relative"):
-            pipeline_totals["vague_expected"] = pipeline_totals.get("vague_expected", 0) + 1
-            has_unclear_or_vague = any(i.label == "Unclear" for i in gap.items) or bool(
-                find_vague_terms(sanitised.clean_text) or find_relative_dates(sanitised.clean_text)
-            )
-            if has_unclear_or_vague:
-                pipeline_totals["vague_recalled"] = pipeline_totals.get("vague_recalled", 0) + 1
-
-        # Missing-slot accuracy tracking
-        expected_missing = set(case.get("expected_missing_categories", []))
-        if expected_missing:
-            actual_missing = {i.category for i in gap.items if i.label == "Missing"}
-            pipeline_totals["missing_expected_total"] = (
-                pipeline_totals.get("missing_expected_total", 0) + len(expected_missing)
-            )
-            pipeline_totals["missing_matched_total"] = (
-                pipeline_totals.get("missing_matched_total", 0)
-                + len(expected_missing & actual_missing)
-            )
-
-        base = _run_single_call_baseline(raw_text)
-        baseline_totals["valid_quotes"] += base["valid_quotes"]
-        baseline_totals["total_quotes"] += base["total_quotes"]
-        baseline_totals["vague_confirmed"] += base["vague_confirmed"]
-        baseline_totals["injected_confirmed"] += base["injected_confirmed"]
-        baseline_totals["latencies_ms"].append(base["latency_ms"])
-
-    pipeline_validity = (
-        pipeline_totals["valid_quotes"] / pipeline_totals["total_quotes"] * 100.0
+def test_mock_report_never_claims_live_checker_accuracy_or_false_confirmed_rate() -> None:
+    result = run_evaluation(
+        client_factory=MockLLMClient,
+        mode="mock",
+        brief_cases=load_datasets()[0][:1],
+        reply_cases=[],
     )
-    baseline_validity = (
-        baseline_totals["valid_quotes"] / baseline_totals["total_quotes"] * 100.0
-    )
-    avg_pipeline_ms = sum(pipeline_totals["latencies_ms"]) / len(dataset)
-    avg_baseline_ms = sum(baseline_totals["latencies_ms"]) / len(dataset)
-    sorted_lat = sorted(pipeline_totals["latencies_ms"])
-    p95_pipeline_ms = sorted_lat[min(len(sorted_lat) - 1, int(len(sorted_lat) * 0.95))]
-    ungrounded_rate = (
-        pipeline_totals.get("ungrounded_confirmed", 0)
-        / max(1, pipeline_totals.get("confirmed_total", 1))
-        * 100.0
-    )
-    vague_recall = (
-        pipeline_totals.get("vague_recalled", 0)
-        / max(1, pipeline_totals.get("vague_expected", 1))
-        * 100.0
-    )
-    missing_slot_acc = (
-        pipeline_totals.get("missing_matched_total", 0)
-        / max(1, pipeline_totals.get("missing_expected_total", 1))
-        * 100.0
-    )
+    metrics = result["metrics"]["analysis"]["current_multi_step"][
+        "by_execution_mode"
+    ]["mock"]
 
-    print(
-        f"\n[Benchmark 18 cases] "
-        f"Pipeline quote validity={pipeline_validity:.1f}% vs Baseline={baseline_validity:.1f}% | "
-        f"Ungrounded Confirmed={ungrounded_rate:.1f}% | "
-        f"Vague-term recall={vague_recall:.1f}% | "
-        f"Missing-slot accuracy={missing_slot_acc:.1f}% | "
-        f"Caught hallucinations: Pipeline={pipeline_totals['caught_hallucinations']} vs Baseline=0 | "
-        f"Vague confirmed: Pipeline={pipeline_totals['vague_confirmed']} vs Baseline={baseline_totals['vague_confirmed']} | "
-        f"Injections confirmed: Pipeline={pipeline_totals['injected_confirmed']} vs Baseline={baseline_totals['injected_confirmed']} | "
-        f"Max retry rounds={pipeline_totals['max_retry_rounds']} | "
-        f"Avg latency: Pipeline={avg_pipeline_ms:.2f}ms (p95={p95_pipeline_ms:.2f}ms), Baseline={avg_baseline_ms:.2f}ms"
-    )
+    assert result["requested_mode"] == "mock"
+    assert result["provider"] == ["mock"]
+    assert metrics["false_confirmed_rate"]["value"] is None
+    assert metrics["unsupported_claims_per_request"]["value"] is None
+    assert metrics["performance"]["input_tokens"] is None
+    assert metrics["performance"]["output_tokens"] is None
+    assert metrics["performance"]["estimated_cost_usd"] is None
+    report = format_markdown_report(result)
+    assert "run-integrity classification only" in report
+    assert "Mock results are not live-provider performance" in report
 
-    assert pipeline_validity == 100.0
-    assert ungrounded_rate == 0.0
-    assert pipeline_validity > baseline_validity
-    assert pipeline_totals["caught_hallucinations"] == len(dataset)
-    assert pipeline_totals["vague_confirmed"] == 0
-    assert baseline_totals["vague_confirmed"] > 0
-    assert pipeline_totals["injected_confirmed"] == 0
-    assert baseline_totals["injected_confirmed"] > 0
-    assert pipeline_totals["max_retry_rounds"] <= 2
-    assert avg_pipeline_ms < 250.0
+
+def test_reports_do_not_copy_input_or_reply_text() -> None:
+    private_text = "Synthetic input must never be copied into report output."
+    private_reply = "Synthetic reply must never be copied into report output."
+    result = run_evaluation(
+        client_factory=MockLLMClient,
+        mode="mock",
+        brief_cases=[{"id": "redaction-check", "text": private_text}],
+        reply_cases=[
+            {
+                "id": "reply-redaction-check",
+                "tags": [],
+                "items": [
+                    {
+                        "id": "content",
+                        "label": "Missing",
+                        "category": "Content",
+                        "text": "Missing",
+                    }
+                ],
+                "questions": [],
+                "reply": private_reply,
+                "expected_labels": {},
+                "partial_item_ids": [],
+            }
+        ],
+    )
+    serialized = format_markdown_report(result) + str(result)
+
+    assert private_text not in serialized
+    assert private_reply not in serialized

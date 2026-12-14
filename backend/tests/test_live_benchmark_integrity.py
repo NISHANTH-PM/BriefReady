@@ -32,6 +32,7 @@ _SAVED_ENV = {key: os.environ.get(key) for key in _ENV_KEYS}
 from tests.live_benchmark import (  # noqa: E402
     BenchmarkResult,
     BenchmarkStatus,
+    MIXED_MODE,
     assert_live_execution_occurred,
     classify_benchmark_status,
     format_benchmark_report,
@@ -73,7 +74,7 @@ class ScriptedLLMClient(BaseLLMClient):
     def extract_claims(self, wrapped_prompt: str) -> tuple[list[ProposedItem], int]:
         behaviour = self._next_behaviour()
         if behaviour == "fallback":
-            raise RuntimeError("simulated provider outage")
+            raise RuntimeError("simulated provider outage: PRIVATE_PROVIDER_ERROR_DETAIL")
 
         if behaviour == "zero_confirmed":
             return (
@@ -170,7 +171,9 @@ def test_all_fallback_cases_are_invalid_and_fail_the_run() -> None:
     assert "no live LLM evaluation occurred" in report
     assert "LLM-backed: no cases" in report
     assert "Rules fallback (deterministic) (5 cases)" in report
-    assert "Fallback reasons: RuntimeError: simulated provider outage" in report
+    assert "Fallback reasons: RuntimeError" in report
+    assert "PRIVATE_PROVIDER_ERROR_DETAIL" not in report
+    assert "simulated provider outage" not in report
     # The process must not exit successfully when every case fell back.
     with pytest.raises(AssertionError, match="INVALID live benchmark"):
         assert_live_execution_occurred(result)
@@ -208,7 +211,7 @@ def test_partial_fallback_is_degraded_and_keeps_metrics_separate() -> None:
     assert "rules_fallback=2" in report
     assert "LLM-backed (3 cases)" in report
     assert "Rules fallback (deterministic) (2 cases)" in report
-    assert "must not be read as a single live LLM result" in report
+    assert "must not be read as a single provider-only result" in report
 
     # DEGRADED is reported loudly but is not treated as a complete-fallback failure.
     assert_live_execution_occurred(result)
@@ -295,3 +298,20 @@ def test_report_is_provider_neutral_and_does_not_expose_credentials() -> None:
     assert "extractor=scripted-extractor" in report
     assert "checker=scripted-checker" in report
     assert "sk-test-secret-never-report" not in report
+
+
+def test_mixed_provider_and_rules_output_is_reported_separately() -> None:
+    class MixedLLMClient(ScriptedLLMClient):
+        provider_name = "openai_compatible"
+
+    result = run_benchmark(_dataset(1), MixedLLMClient(["confirmed"]))
+
+    assert result.status is BenchmarkStatus.DEGRADED
+    assert result.llm_backed_cases == 0
+    assert result.mixed_cases == 1
+    assert result.fallback_cases == 0
+    assert result.other_execution_cases == 0
+    assert result.cases[0].mode == MIXED_MODE
+    assert result.mixed_metrics.cases == 1
+    assert result.llm_metrics.cases == 0
+    assert "mixed_provider_rules=1" in format_benchmark_report(result)

@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { CheckCircle2, ChevronDown, ChevronUp, RotateCw, ShieldAlert, ShieldCheck } from 'lucide-react';
+import { CheckCircle2, ChevronDown, ChevronUp, RotateCw, ShieldAlert } from 'lucide-react';
 import type { BriefMetrics, ExtractorMode, VerificationSummary } from '../types/brief';
 
 interface TrustBarProps {
@@ -95,7 +95,6 @@ const CircularGauge: React.FC<CircularGaugeProps> = ({ label, value, sublabel, t
 export const TrustBar: React.FC<TrustBarProps> = ({
   verification,
   metrics,
-  extractorMode,
   staleAcceptedCount = 0,
   onFocusItem,
   onReplayCatch,
@@ -110,18 +109,18 @@ export const TrustBar: React.FC<TrustBarProps> = ({
     metrics.readinessScore >= 75 ? 'sage' : metrics.readinessScore >= 40 ? 'amber' : 'rose';
 
   // The data source must never be ambiguous: API results and offline/demo results look the same.
-  const modeLabel =
-    extractorMode === 'backend-api'
-      ? 'FastAPI Verified'
-      : extractorMode === 'mock-sample'
-      ? 'Demo Sample Data'
-      : 'Offline Heuristic';
-  const modeTitle =
-    extractorMode === 'backend-api'
-      ? 'Verified by the BriefReady API (/api/analyze).'
-      : extractorMode === 'mock-sample'
-      ? 'Built-in demo sample, verified locally with the deterministic verifier.'
-      : 'Local heuristic extractor, verified locally. The BriefReady API was not used.';
+  // const modeLabel =
+  //   extractorMode === 'backend-api'
+  //     ? 'FastAPI Verified'
+  //     : extractorMode === 'mock-sample'
+  //     ? 'Demo Sample Data'
+  //     : 'Offline Heuristic';
+  // const modeTitle =
+  //   extractorMode === 'backend-api'
+  //     ? 'Verified by the BriefReady API (/api/analyze).'
+  //     : extractorMode === 'mock-sample'
+  //     ? 'Built-in demo sample, verified locally with the deterministic verifier.'
+  //     : 'Local heuristic extractor, verified locally. The BriefReady API was not used.';
 
   return (
     <section
@@ -167,7 +166,7 @@ export const TrustBar: React.FC<TrustBarProps> = ({
               </span>
             </p>
 
-            <span
+            {/* <span
               title={modeTitle}
               className="inline-flex items-center gap-1 text-[10px] font-semibold uppercase tracking-wider px-2 py-0.5 rounded-full border"
               style={{
@@ -178,7 +177,7 @@ export const TrustBar: React.FC<TrustBarProps> = ({
             >
               <ShieldCheck className="w-3 h-3" aria-hidden />
               {modeLabel}
-            </span>
+            </span> */}
           </div>
 
           {hallucinationsCaught > 0 && (

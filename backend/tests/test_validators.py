@@ -28,7 +28,7 @@ from app.sanitiser import (
     InputLengthError,
     sanitise_input,
 )
-from app.schemas import BriefItem, ProposedItem, ReplySentence
+from app.schemas import BriefItem, ProposedItem, QuestionItem, ReplySentence
 from app.state_machine import compute_error_set_hash, run_verification_pipeline
 from app.validators import compute_quote_offsets, validate_item
 
@@ -521,6 +521,121 @@ def test_api_health_analyze_and_merge_reply(caplog: pytest.LogCaptureFixture) ->
     assert merge_resp.status_code == 200
     assert "proposed_updates" in merge_resp.json()
     app.dependency_overrides.clear()
+
+
+def test_merge_reply_endpoint_rejects_empty_replies_and_is_repeatable() -> None:
+    rate_limiter.configure(30, 60)
+    app.dependency_overrides[get_active_llm_client] = lambda: MockLLMClient()
+    client = TestClient(app)
+    item = BriefItem(
+        id="m-launch",
+        label="Missing",
+        category="Deadline",
+        text="No launch date stated.",
+        detail_keys=["deadline"],
+        temporal_role="commitment",
+    )
+    question = QuestionItem(
+        id="q-launch",
+        priority="must",
+        status="open",
+        text="What is the target launch date?",
+        linked_item_id="m-launch",
+        source_quote=None,
+    )
+    base_payload = {
+        "items": [item.model_dump()],
+        "questions": [question.model_dump()],
+    }
+
+    try:
+        for reply in ("", "   "):
+            response = client.post(
+                "/api/merge-reply",
+                json={**base_payload, "reply": reply},
+            )
+            assert response.status_code == 422
+
+        payload = {**base_payload, "reply": "Figma files arrive October 10."}
+        first = client.post("/api/merge-reply", json=payload)
+        second = client.post("/api/merge-reply", json=payload)
+
+        assert first.status_code == second.status_code == 200
+        assert first.json() == second.json()
+        assert first.json()["proposed_updates"] == []
+        assert first.json()["items"][0]["label"] == "Missing"
+    finally:
+        app.dependency_overrides.clear()
+        rate_limiter.configure(30, 60)
+
+
+def test_merge_reply_endpoint_maps_greennest_answers_to_their_requirements() -> None:
+    rate_limiter.configure(30, 60)
+    app.dependency_overrides[get_active_llm_client] = lambda: MockLLMClient()
+    mobile = BriefItem(
+        id="gn-mobile",
+        label="Unclear",
+        category="Vague Terms",
+        text='Mobile page-load target for "fast" is not stated.',
+        quote="load fast on mobile",
+        detail_keys=["design_style"],
+    )
+    kickoff = BriefItem(
+        id="gn-kickoff",
+        label="Missing",
+        category="Dates",
+        text="Project kickoff timing is not stated.",
+        detail_keys=["deadline"],
+        temporal_role="commitment",
+    )
+    questions = [
+        QuestionItem(
+            id="q-mobile",
+            priority="must",
+            status="open",
+            text='What is the measurable mobile page-load target for "fast"?',
+            linked_item_id="gn-mobile",
+            source_quote="load fast on mobile",
+        ),
+        QuestionItem(
+            id="q-kickoff",
+            priority="must",
+            status="open",
+            text="When can the project kickoff/start?",
+            linked_item_id="gn-kickoff",
+            source_quote=None,
+        ),
+    ]
+    reply = (
+        "1. Mobile pages must load within 2.5 seconds on a typical mobile connection.\n"
+        "2. We can kick off within the next two business days."
+    )
+
+    try:
+        response = TestClient(app).post(
+            "/api/merge-reply",
+            json={
+                "items": [mobile.model_dump(), kickoff.model_dump()],
+                "questions": [question.model_dump() for question in questions],
+                "reply": reply,
+            },
+        )
+    finally:
+        app.dependency_overrides.clear()
+        rate_limiter.configure(30, 60)
+
+    assert response.status_code == 200
+    proposals = {proposal["item_id"]: proposal for proposal in response.json()["proposed_updates"]}
+    assert proposals["gn-mobile"]["reply_quote"] == (
+        "Mobile pages must load within 2.5 seconds on a typical mobile connection."
+    )
+    assert proposals["gn-mobile"]["proposed_label"] == "Confirmed"
+    assert proposals["gn-mobile"]["source_question_id"] == "q-mobile"
+    assert proposals["gn-kickoff"]["reply_quote"] == (
+        "We can kick off within the next two business days."
+    )
+    assert proposals["gn-kickoff"]["proposed_label"] == "Unclear"
+    assert proposals["gn-kickoff"]["source_question_id"] == "q-kickoff"
 
 
 def test_api_rejects_oversized_input_and_enforces_rate_limit() -> None:

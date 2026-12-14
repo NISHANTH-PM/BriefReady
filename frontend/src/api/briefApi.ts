@@ -330,6 +330,99 @@ function assertAnalyzeResponse(data: unknown): asserts data is AnalyzeResponse {
   }
 }
 
+function assertMergeReplyResponse(
+  data: unknown,
+  items: BriefItem[],
+  reply: string,
+  questions: QuestionItem[]
+): asserts data is MergeReplyResponse {
+  if (!data || typeof data !== 'object') invalidMergeReplyResponse();
+  const candidate = data as Partial<MergeReplyResponse>;
+  if (
+    !Array.isArray(candidate.sentences) ||
+    !Array.isArray(candidate.proposed_updates) ||
+    !Array.isArray(candidate.rejected_updates) ||
+    !Array.isArray(candidate.items)
+  ) {
+    invalidMergeReplyResponse();
+  }
+  const sentences = candidate.sentences;
+  const proposals = candidate.proposed_updates;
+  const rejectedUpdates = candidate.rejected_updates;
+
+  const itemById = new Map(items.map((item) => [item.id, item]));
+  const questionById = new Map(questions.map((question) => [question.id, question]));
+  const labels = new Set<BackendLabel>(['Confirmed', 'Unclear', 'Missing']);
+  const temporalRoles = new Set(['commitment', 'reference', 'format', 'historical', 'other']);
+
+  for (const sentence of sentences) {
+    if (
+      !sentence ||
+      typeof sentence.text !== 'string' ||
+      !Number.isInteger(sentence.start_offset) ||
+      !Number.isInteger(sentence.end_offset) ||
+      findQuoteRange(reply, sentence.text) === null ||
+      sentence.start_offset < 0 ||
+      sentence.end_offset <= sentence.start_offset
+    ) {
+      invalidMergeReplyResponse();
+    }
+  }
+
+  for (const proposal of proposals) {
+    if (!proposal || typeof proposal !== 'object') invalidMergeReplyResponse();
+    const item = itemById.get(proposal.item_id);
+    if (
+      !item ||
+      item.status === 'confirmed' ||
+      !labels.has(proposal.current_label) ||
+      !labels.has(proposal.proposed_label) ||
+      proposal.current_label !== mapStatusToBackendLabel(item.status) ||
+      proposal.category !== (item.backend_category || item.category) ||
+      proposal.current_text !== (item.original_text ?? item.value) ||
+      typeof proposal.proposed_text !== 'string' ||
+      typeof proposal.reply_quote !== 'string' ||
+      !proposal.reply_quote.trim() ||
+      findQuoteRange(reply, proposal.reply_quote) === null ||
+      !Number.isInteger(proposal.start_offset) ||
+      !Number.isInteger(proposal.end_offset) ||
+      proposal.start_offset < 0 ||
+      proposal.end_offset <= proposal.start_offset ||
+      proposal.verified !== true ||
+      typeof proposal.reason !== 'string' ||
+      (proposal.temporal_role !== null && !temporalRoles.has(proposal.temporal_role)) ||
+      (proposal.source_question_id !== null &&
+        (!questionById.has(proposal.source_question_id) ||
+          questionById.get(proposal.source_question_id)?.status !== 'open' ||
+          questionById.get(proposal.source_question_id)?.linked_item_id !== proposal.item_id))
+    ) {
+      invalidMergeReplyResponse();
+    }
+  }
+
+  for (const rejected of rejectedUpdates) {
+    if (
+      !rejected ||
+      typeof rejected.id !== 'string' ||
+      typeof rejected.category !== 'string' ||
+      typeof rejected.text !== 'string' ||
+      (rejected.quote !== null && typeof rejected.quote !== 'string') ||
+      !Array.isArray(rejected.error_codes) ||
+      typeof rejected.reason !== 'string' ||
+      !Number.isInteger(rejected.retry_attempts)
+    ) {
+      invalidMergeReplyResponse();
+    }
+  }
+}
+
+function invalidMergeReplyResponse(): never {
+  throw new ApiError(
+    'invalid-response',
+    'The API response did not match the /api/merge-reply contract.'
+  );
+}
+
 /** Map the backend metrics contract onto the camelCase UI metrics model. */
 export function toBriefMetrics(metrics: Metrics): BriefMetrics {
   return {
@@ -462,12 +555,55 @@ function splitSentencesOffline(reply: string): Array<{ text: string; start: numb
   return results;
 }
 
-const VAGUE_REPLY_RX = /\b(?:soon|asap|later|next\s+(?:week|month|tuesday|monday|wednesday|thursday|friday)|tomorrow|modern|clean|premium|fast|simple|flexible)\b/i;
+const VAGUE_REPLY_RX = /\b(?:soon|asap|later|next\s+(?:week|month|tuesday|monday|wednesday|thursday|friday)|(?:within|in)\s+(?:(?:the|next)\s+)*(?:\d+|one|two|three|four|five|six|seven|eight|nine|ten)\s+business\s+days?|tomorrow|modern|clean|premium|fast|simple|flexible)\b/i;
+const OFFLINE_VAGUE_TERM_RX = /\b(?:fast|faster|quick|quickly|soon|speedy|responsive|modern|clean|premium|simple|flexible)\b/i;
 const HARD_DATE_RX = /\b(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?\s+\d{1,2}|\b\d{4}-\d{2}-\d{2}\b|\b\d{1,2}\/\d{1,2}/i;
 const MONEY_RX = /(?:\$|₹|€|£)\s?\d[\d,]*|\b\d[\d,]*\s?(?:USD|INR|EUR|GBP|dollars)\b/i;
 const SPEED_RX = /\b\d+(?:\.\d+)?\s?(?:s|sec|secs|seconds|ms)\b/i;
 
-function mergeReplyOffline(items: BriefItem[], reply: string): MergeReplyResult {
+function temporalEvent(text: string): string | null {
+  if (/\b(?:kick[\s-]?off|start(?:ing)?|begin(?:ning)?|commence)\b/i.test(text)) return 'kickoff';
+  if (/\b(?:launch|go[-\s]?live)\b/i.test(text)) return 'launch';
+  if (/\b(?:figma|asset|files?|photos?|copy|content)\b/i.test(text)) return 'assets';
+  if (/\b(?:draft|first\s+version)\b/i.test(text)) return 'draft';
+  return null;
+}
+
+function isRelevantOfflineDate(
+  item: BriefItem,
+  sentence: string,
+  questions: QuestionItem[]
+): boolean {
+  const linkedQuestions = questions.filter(
+    (question) => question.status === 'open' && question.linked_item_id === item.id
+  );
+  const itemEvent = linkedQuestions
+    .map((question) => temporalEvent(question.text))
+    .find((event) => event !== null) ?? temporalEvent(`${item.label} ${item.value}`);
+  const replyEvent = temporalEvent(sentence);
+  return !itemEvent || !replyEvent || itemEvent === replyEvent;
+}
+
+function isRelevantOfflineVague(item: BriefItem, sentence: string): boolean {
+  const context = [
+    item.label,
+    item.question ?? '',
+    item.source_quote,
+    item.original_text ?? item.value,
+  ].join(' ');
+  const term = context.match(OFFLINE_VAGUE_TERM_RX)?.[0];
+  if (!term) return false;
+  if (/^(?:fast|faster|quick|quickly|speedy|responsive)$/i.test(term) && SPEED_RX.test(sentence)) {
+    return true;
+  }
+  return new RegExp(`\\b${term}\\b`, 'i').test(sentence);
+}
+
+function mergeReplyOffline(
+  items: BriefItem[],
+  reply: string,
+  questions: QuestionItem[]
+): MergeReplyResult {
   const sentences = splitSentencesOffline(reply);
   const proposals: ReplyUpdateProposal[] = [];
   // Fingerprint the complete reply so proposals from this session are identified distinctly
@@ -481,9 +617,17 @@ function mergeReplyOffline(items: BriefItem[], reply: string): MergeReplyResult 
     let matched: { text: string; start: number; end: number } | undefined;
 
     if (cat.includes('date') || labelLower.includes('deadline') || labelLower.includes('quickly') || labelLower.includes('soon')) {
-      matched = sentences.find((s) => HARD_DATE_RX.test(s.text));
+      matched = sentences.find(
+        (s) =>
+          HARD_DATE_RX.test(s.text) &&
+          isRelevantOfflineDate(item, s.text, questions)
+      );
       if (!matched) {
-        matched = sentences.find((s) => VAGUE_REPLY_RX.test(s.text));
+        matched = sentences.find(
+          (s) =>
+            VAGUE_REPLY_RX.test(s.text) &&
+            isRelevantOfflineDate(item, s.text, questions)
+        );
       }
     } else if (cat.includes('budget') || cat.includes('constraint') && labelLower.includes('budget')) {
       matched = sentences.find((s) => MONEY_RX.test(s.text) || /\b(?:includ|cover|separate|fees?|plan)\b/i.test(s.text));
@@ -492,7 +636,7 @@ function mergeReplyOffline(items: BriefItem[], reply: string): MergeReplyResult 
     } else if (cat.includes('content') || cat.includes('responsibilit')) {
       matched = sentences.find((s) => /\b(?:write|provide|supply|send|copy|photos|figma|assets|team)\b/i.test(s.text));
     } else if (cat.includes('vague') || labelLower.includes('fast') || labelLower.includes('modern') || labelLower.includes('clean') || labelLower.includes('premium')) {
-      matched = sentences.find((s) => SPEED_RX.test(s.text) || /\b(?:reference|example|like|under\s+\d|http|www\.|minimal|whitespace)\b/i.test(s.text));
+      matched = sentences.find((s) => isRelevantOfflineVague(item, s.text));
     } else if (cat.includes('feature') || cat.includes('tooling')) {
       matched = sentences.find((s) => /\b(?:stripe|recharge|skio|shopify|wordpress|login|checkout|booking|none)\b/i.test(s.text));
     }
@@ -553,6 +697,7 @@ export async function mergeClientReply(
       timeoutMs,
       signal,
     });
+    assertMergeReplyResponse(data, items, reply, questions);
     const rejectedUpdates = data.rejected_updates ?? [];
     // Tag every proposal with a fingerprint of the complete reply it was verified against, so
     // history entries from different reply sessions (which may quote the same sentence) stay
@@ -591,7 +736,16 @@ export async function mergeClientReply(
     if (error instanceof ApiError && (error.kind === 'timeout' || error.kind === 'aborted')) {
       throw error;
     }
-    // Genuine connectivity and server faults keep the existing offline verifier fallback.
-    return mergeReplyOffline(items, reply);
+    if (error instanceof ApiError && error.kind === 'invalid-response') {
+      throw error;
+    }
+    // Only transport loss and server-side failures keep the existing offline fallback.
+    if (
+      error instanceof ApiError &&
+      (error.kind === 'network' || (error.kind === 'http' && (error.status ?? 0) >= 500))
+    ) {
+      return mergeReplyOffline(items, reply, questions);
+    }
+    throw error;
   }
 }

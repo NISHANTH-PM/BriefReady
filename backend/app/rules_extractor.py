@@ -87,6 +87,12 @@ _DEADLINE_PHRASE_RX = re.compile(
     re.IGNORECASE,
 )
 
+_REPLY_BUSINESS_DAYS_RX = re.compile(
+    r"\b(?:(?:within|in)\s+(?:(?:the|next)\s+)*|next\s+)"
+    r"(?:\d+|one|two|three|four|five|six|seven|eight|nine|ten)\s+business\s+days?\b",
+    re.IGNORECASE,
+)
+
 _MONTH_YEAR_RX = re.compile(
     r"\b(?:Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|Jun(?:e)?|"
     r"Jul(?:y)?|Aug(?:ust)?|Sep(?:tember)?|Oct(?:ober)?|Nov(?:ember)?|Dec(?:ember)?)"
@@ -263,6 +269,20 @@ def _has_page_answer(reply_sentence: str) -> bool:
     return len(parts) > 1 and all(_PAGE_LIST_ITEM_RX.fullmatch(part) for part in parts)
 
 
+def _reply_relative_dates(text: str) -> list[dict[str, Any]]:
+    """Include business-day periods for reply mapping without changing brief verification."""
+    relative_dates = find_relative_dates(text)
+    relative_dates.extend(
+        {
+            "term": match.group(0),
+            "start": match.start(),
+            "end": match.end(),
+        }
+        for match in _REPLY_BUSINESS_DAYS_RX.finditer(text)
+    )
+    return relative_dates
+
+
 def _question_is_addressed(question: QuestionItem, reply_sentence: str) -> bool:
     """Return true only when reply text contains a conservative answer cue for this question."""
     question_text = question.text.lower()
@@ -333,7 +353,11 @@ def _question_is_addressed(question: QuestionItem, reply_sentence: str) -> bool:
         )
 
     # A calendar value must be tied to the event the question asks about.
-    if re.search(r"\b(?:when|date|deadline|calendar|launch|event|due|go\s+live)\b", question_text):
+    if re.search(
+        r"\b(?:when|date|deadline|calendar|launch|event|due|go\s+live|"
+        r"kickoff|kick[\s-]?off|start|starting|begin|beginning|commence)\b",
+        question_text,
+    ):
         asks_future_event = bool(
             re.search(
                 r"\b(?:next|upcoming|future|planned|target)\b",
@@ -356,7 +380,7 @@ def _question_is_addressed(question: QuestionItem, reply_sentence: str) -> bool:
             return False
         has_date = bool(
             HARD_DATE_RX.search(reply_sentence)
-            or find_relative_dates(reply_sentence)
+            or _reply_relative_dates(reply_sentence)
             or any(term["is_timeline"] for term in find_vague_terms(reply_sentence))
         )
         if not has_date:
@@ -370,13 +394,46 @@ def _question_is_addressed(question: QuestionItem, reply_sentence: str) -> bool:
                 return True
         event_terms = {
             token
-            for token in ("launch", "event", "poster", "video", "cut", "edit", "logo", "asset", "file", "beta", "store")
+            for token in (
+                "launch",
+                "event",
+                "poster",
+                "video",
+                "cut",
+                "edit",
+                "logo",
+                "asset",
+                "file",
+                "beta",
+                "store",
+                "kickoff",
+                "start",
+                "begin",
+                "commence",
+                "draft",
+            )
             if re.search(rf"\b{token}\b", question_text)
         }
         if event_terms:
-            return any(
+            has_event_reference = any(
                 re.search(rf"\b{re.escape(token)}\b", reply_text) for token in event_terms
             )
+            asks_kickoff = bool(
+                re.search(r"\b(?:kick[\s-]?off|start|begin|commence)", question_text)
+            )
+            has_kickoff_reference = bool(
+                re.search(r"\b(?:kick[\s-]?off|start(?:ing)?|begin(?:ning)?|commence)\b", reply_text)
+            )
+            if has_event_reference or (asks_kickoff and has_kickoff_reference):
+                return True
+            # A bare date or relative period is a valid direct answer when the client
+            # omits the event name; a different named event is not.
+            without_dates = HARD_DATE_RX.sub("", reply_sentence)
+            for relative_date in _reply_relative_dates(reply_sentence):
+                without_dates = re.sub(
+                    re.escape(relative_date["term"]), "", without_dates, flags=re.IGNORECASE
+                )
+            return not without_dates.strip(" \t,.;:!?-")
         return bool(
             re.search(
                 r"\b(?:deadline|due|target|launch|go\s+live|deliver(?:y)?|finish|complete|by)\b",
@@ -393,10 +450,11 @@ def _question_is_addressed(question: QuestionItem, reply_sentence: str) -> bool:
             return True
         if term in _FAST_VAGUE_TERMS and (
             _SPEED_METRIC_RX.search(reply_sentence)
-            or (term in {"soon", "quick", "quickly"} and find_relative_dates(reply_sentence))
+            or (term in {"soon", "quick", "quickly"} and _reply_relative_dates(reply_sentence))
         ):
             return True
         return False
+
 
     if re.search(r"\b(?:feature|features|functionality|user\s+flows?)\b", question_text):
         return bool(_FEATURE_RX.search(reply_sentence))
@@ -417,6 +475,96 @@ def _question_is_addressed(question: QuestionItem, reply_sentence: str) -> bool:
     # Unknown question types have no safe deterministic answer contract. Leave them
     # unprovenanced instead of treating a shared keyword as evidence of an answer.
     return False
+
+
+_REPLY_CATEGORY_ALIASES = {
+    "date": "date",
+    "dates": "date",
+    "deadline": "date",
+    "deadlines": "date",
+    "timeline": "date",
+    "timelines": "date",
+    "budget": "budget",
+    "budget covers": "budget",
+    "scope": "scope",
+    "page": "scope",
+    "pages": "scope",
+    "deliverable": "scope",
+    "deliverables": "scope",
+    "content": "content",
+    "client provides": "content",
+    "content owner": "content",
+    "responsibilities": "content",
+    "platform": "platform",
+    "tooling": "platform",
+    "technology": "platform",
+    "technology stack": "platform",
+    "definition of done": "definition of done",
+    "feature": "feature",
+    "features": "feature",
+    "vague term": "vague term",
+    "vague terms": "vague term",
+}
+
+
+def _reply_category_kind(item: BriefItem) -> str:
+    """Normalize backend and legacy UI category names for deterministic reply matching."""
+    category = " ".join(item.category.lower().replace("_", " ").split())
+    detail_keys = {key.lower().replace("-", "_") for key in item.detail_keys}
+    kind = _REPLY_CATEGORY_ALIASES.get(category)
+    if kind:
+        return kind
+    if detail_keys.intersection({"deadline", "timeline"}) or re.search(
+        r"\b(?:date|dates|deadline|timeline)\b", category
+    ):
+        return "date"
+    if "budget" in detail_keys or (category == "constraints" and "budget" in item.text.lower()):
+        return "budget"
+    if detail_keys.intersection({"pages", "scope"}):
+        return "scope"
+    if detail_keys.intersection({"content_owner", "content"}):
+        return "content"
+    if detail_keys.intersection({"platform", "tooling"}):
+        return "platform"
+    if "definition_of_done" in detail_keys:
+        return "definition of done"
+    if detail_keys.intersection({"features", "feature"}):
+        return "feature"
+    if detail_keys.intersection({"vague_terms", "design_style"}):
+        return "vague term"
+    return ""
+
+
+def _temporal_sentence_answers_item(
+    item: BriefItem,
+    sentence: str,
+    questions: list[QuestionItem] | None,
+) -> bool:
+    """Require temporal reply sentences to answer the item's event when context is known."""
+    linked_questions = [
+        question
+        for question in questions or []
+        if question.status == "open" and question.linked_item_id == item.id
+    ]
+    if linked_questions:
+        return any(_question_is_addressed(question, sentence) for question in linked_questions)
+
+    item_text = f"{item.text} {item.quote or ''}".lower()
+    reply_text = sentence.lower()
+    event_patterns = (
+        r"\b(?:kick[\s-]?off|start(?:ing)?|begin(?:ning)?|commence)\b",
+        r"\b(?:launch|go[-\s]?live)\b",
+        r"\b(?:draft|first\s+version)\b",
+        r"\b(?:deliver(?:y|ed|ing)?|finish|complete)\b",
+    )
+    expected_events = [pattern for pattern in event_patterns if re.search(pattern, item_text)]
+    reply_events = [pattern for pattern in event_patterns if re.search(pattern, reply_text)]
+    if expected_events and reply_events:
+        return any(
+            re.search(expected, reply_text) and re.search(expected, item_text)
+            for expected in expected_events
+        )
+    return True
 
 
 def strip_injection_lines(raw_data: str) -> str:
@@ -768,20 +916,25 @@ def extract_reply_updates_with_rules(
         matched_sentence: str | None = None
         proposed_label = "Confirmed"
         cat_lower = item.category.lower()
+        kind = _reply_category_kind(item)
 
-        if cat_lower in {"date", "deadline"}:
+        if kind == "date":
             for s in sentence_texts:
-                if HARD_DATE_RX.search(s):
+                has_date_answer = bool(
+                    HARD_DATE_RX.search(s)
+                    or _reply_relative_dates(s)
+                    or any(t["is_timeline"] for t in find_vague_terms(s))
+                )
+                if has_date_answer and _temporal_sentence_answers_item(item, s, questions):
                     matched_sentence = s
                     break
-            if not matched_sentence:
-                for s in sentence_texts:
-                    if find_relative_dates(s) or any(t["is_timeline"] for t in find_vague_terms(s)):
-                        matched_sentence = s
-                        proposed_label = "Unclear"
-                        break
+            if matched_sentence and (
+                _reply_relative_dates(matched_sentence)
+                or any(t["is_timeline"] for t in find_vague_terms(matched_sentence))
+            ):
+                proposed_label = "Unclear"
 
-        elif cat_lower in {"budget", "budget covers"}:
+        elif kind == "budget":
             for s in sentence_texts:
                 if _budget_answer_has_amount(s) or re.search(r"\b(?:includ\w*|cover\w*|separate\w*|fees?|plans?)\b", s, re.I):
                     matched_sentence = s
@@ -789,13 +942,13 @@ def extract_reply_updates_with_rules(
                         proposed_label = "Unclear"
                     break
 
-        elif cat_lower in {"scope", "page", "pages"}:
+        elif kind == "scope":
             for s in sentence_texts:
                 if _has_page_answer(s):
                     matched_sentence = s
                     break
 
-        elif cat_lower in {"content", "client provides", "content owner"}:
+        elif kind == "content":
             for s in sentence_texts:
                 if _CLIENT_PROVIDES_RX.search(s) and _CONTENT_MATERIAL_RX.search(s):
                     matched_sentence = s
@@ -807,13 +960,13 @@ def extract_reply_updates_with_rules(
                     proposed_label = "Unclear"
                     break
 
-        elif cat_lower in {"platform", "tooling"}:
+        elif kind == "platform":
             for s in sentence_texts:
                 if _PLATFORM_RX.search(s) or re.search(r"\b(?:recharge|skio|stripe|plugin|tool)\b", s, re.I):
                     matched_sentence = s
                     break
 
-        elif cat_lower == "definition of done":
+        elif kind == "definition of done":
             for s in sentence_texts:
                 if _DONE_RX.search(s) or re.search(
                     r"\b(?:approves?|approval|approved|sign[- ]?off|acceptance|ready when|done when)\b",
@@ -829,27 +982,32 @@ def extract_reply_updates_with_rules(
                     proposed_label = "Unclear"
                     break
 
-        elif cat_lower == "feature":
+        elif kind == "feature":
             for s in sentence_texts:
                 if _FEATURE_RX.search(s):
                     matched_sentence = s
                     break
 
-        elif cat_lower == "vague term":
+        elif kind == "vague term":
             vague = find_vague_terms(item.quote or "")
             term = vague[0]["term"] if vague else ""
             is_time = bool(vague and vague[0]["is_timeline"])
             for s in sentence_texts:
-                if is_time and HARD_DATE_RX.search(s):
+                if is_time and (
+                    HARD_DATE_RX.search(s)
+                    or _reply_relative_dates(s)
+                    or any(hit["is_timeline"] for hit in find_vague_terms(s))
+                ):
                     matched_sentence = s
                     break
-                if not is_time and _SPEED_METRIC_RX.search(s):
+                if (
+                    not is_time
+                    and term.lower() in _FAST_VAGUE_TERMS
+                    and _SPEED_METRIC_RX.search(s)
+                ):
                     matched_sentence = s
                     break
                 if term and re.search(rf"\b{re.escape(term)}\b", s, re.I):
-                    matched_sentence = s
-                    break
-                if re.search(r"\b(?:means?|such as|for example|e\.g\.|benchmark|reference)\b", s, re.I):
                     matched_sentence = s
                     break
 

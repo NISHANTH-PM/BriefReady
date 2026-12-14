@@ -7,11 +7,126 @@ import json
 import time
 from dataclasses import dataclass, field
 
-from app.llm_client import BaseLLMClient, MockLLMClient
+import httpx
+
+from app.llm_client import (
+    BaseLLMClient,
+    CheckerResponseError,
+    ProviderFailoverError,
+)
 from app.rules_extractor import extract_claims_with_rules
 from app.sanitiser import SanitisedInput
 from app.schemas import BriefItem, PipelineTelemetry, ProposedItem, RejectedClaim, ValidationResult
 from app.validators import needs_claim_checker, validate_item
+
+# Error codes that mean semantic verification did not complete. Items with only
+# these codes are downgraded to Unclear (never Confirmed, never silently dropped).
+CHECKER_UNVERIFIED_CODES: frozenset[str] = frozenset(
+    {
+        "CLAIM_CHECKER_UNAVAILABLE",
+        "CLAIM_PROVIDER_UNAVAILABLE",
+        "CLAIM_CHECKER_TIMEOUT",
+        "CLAIM_CHECKER_INVALID_RESPONSE",
+        "CLAIM_CHECKER_BUDGET_EXHAUSTED",
+    }
+)
+
+_DEGRADABLE_CODES: frozenset[str] = frozenset(
+    {
+        "VAGUE_TERM_CONFIRMED",
+        "MISSING_TEMPORAL_ROLE",
+        "INVALID_TEMPORAL_ROLE",
+    }
+) | CHECKER_UNVERIFIED_CODES
+
+_CHECKER_DEGRADATION_REASONS: dict[str, str] = {
+    "CLAIM_CHECKER_TIMEOUT": (
+        "Claim checker timed out before semantic verification completed; downgraded to Unclear."
+    ),
+    "CLAIM_CHECKER_INVALID_RESPONSE": (
+        "Claim checker returned an invalid response; downgraded to Unclear because the claim is unverified."
+    ),
+    "CLAIM_PROVIDER_UNAVAILABLE": (
+        "Claim checker provider was unavailable; downgraded to Unclear because the claim is unverified."
+    ),
+    "CLAIM_CHECKER_UNAVAILABLE": (
+        "Claim checker was unavailable; downgraded to Unclear because the claim is unverified."
+    ),
+    "CLAIM_CHECKER_BUDGET_EXHAUSTED": (
+        "Verification budget was exhausted before the claim could be checked; downgraded to Unclear."
+    ),
+}
+
+
+def _record_checker_diagnostic(
+    sink: list[dict[str, object]],
+    item_id: str,
+    outcome: str,
+    **details: object,
+) -> None:
+    """Record privacy-safe checker diagnostics (no quotes, claims, prompts, or keys)."""
+    diagnostic: dict[str, object] = {
+        "stage": "claim_checker",
+        "item_id": item_id,
+        "outcome": outcome,
+    }
+    diagnostic.update({key: value for key, value in details.items() if value is not None})
+    sink.append(diagnostic)
+
+
+def _classify_checker_failure(exc: Exception) -> tuple[str, str, dict[str, object]]:
+    """Map a checker exception to (error_code, outcome, safe diagnostic details)."""
+    if isinstance(exc, ProviderFailoverError):
+        outcomes = {attempt.outcome for attempt in exc.attempts}
+        details: dict[str, object] = {
+            "error_type": type(exc).__name__,
+            "attempts": [
+                {
+                    "provider": attempt.provider,
+                    "outcome": attempt.outcome,
+                    "status_code": attempt.status_code,
+                }
+                for attempt in exc.attempts
+            ],
+        }
+        if outcomes and outcomes <= {"invalid_output", "malformed_output"}:
+            return "CLAIM_CHECKER_INVALID_RESPONSE", "invalid_response", details
+        if outcomes and outcomes <= {"timeout"}:
+            return "CLAIM_CHECKER_TIMEOUT", "timeout", details
+        return "CLAIM_PROVIDER_UNAVAILABLE", "provider_unavailable", details
+    if isinstance(exc, (CheckerResponseError, json.JSONDecodeError)):
+        return (
+            "CLAIM_CHECKER_INVALID_RESPONSE",
+            "invalid_response",
+            {"error_type": type(exc).__name__},
+        )
+    if isinstance(exc, httpx.TimeoutException):
+        return "CLAIM_CHECKER_TIMEOUT", "timeout", {"error_type": type(exc).__name__}
+    if isinstance(exc, httpx.HTTPStatusError):
+        status_code = exc.response.status_code if exc.response is not None else None
+        return (
+            "CLAIM_PROVIDER_UNAVAILABLE",
+            "provider_unavailable",
+            {"error_type": type(exc).__name__, "status_code": status_code},
+        )
+    if isinstance(exc, httpx.TransportError):
+        return (
+            "CLAIM_PROVIDER_UNAVAILABLE",
+            "provider_unavailable",
+            {"error_type": type(exc).__name__},
+        )
+    return (
+        "CLAIM_CHECKER_UNAVAILABLE",
+        "checker_unavailable",
+        {"error_type": type(exc).__name__},
+    )
+
+
+def _degradation_reason(codes: set[str], validation: ValidationResult) -> str:
+    for code, reason in _CHECKER_DEGRADATION_REASONS.items():
+        if code in codes:
+            return reason
+    return validation.reason or "Ambiguous temporal evidence requires clarification."
 
 
 @dataclass
@@ -25,6 +140,7 @@ class VerificationRunResult:
     retry_history: list[dict[str, object]] = field(default_factory=list)
     mode: str = "mock"
     fallback_reason: str | None = None
+    checker_diagnostics: list[dict[str, object]] = field(default_factory=list)
 
 
 def compute_error_set_hash(failing: list[tuple[ProposedItem, list[str]]]) -> str:
@@ -95,6 +211,7 @@ def _evaluate_batch(
     max_tokens: int,
     start_time: float,
     max_time_seconds: float,
+    checker_diagnostics: list[dict[str, object]],
 ) -> tuple[
     list[tuple[ProposedItem, ValidationResult]],
     list[tuple[ProposedItem, ValidationResult, list[str]]],
@@ -116,18 +233,42 @@ def _evaluate_batch(
             elapsed = time.perf_counter() - start_time
             if tokens_used >= max_tokens or elapsed >= max_time_seconds:
                 budget_exhausted = True
-                # Cannot verify semantic entailment within budget -> fail safely to Unclear/rejected.
-                codes.append("CLAIM_NOT_SUPPORTED")
+                # Cannot verify semantic entailment within budget -> explicit non-confirmed state.
+                codes.append("CLAIM_CHECKER_BUDGET_EXHAUSTED")
+                _record_checker_diagnostic(
+                    checker_diagnostics, item.id, "budget_exhausted"
+                )
             else:
                 t_check = time.perf_counter()
                 try:
                     supported, check_tokens = llm_client.check_claim(item.quote or "", item.text)
-                except Exception:
-                    supported, check_tokens = MockLLMClient().check_claim(item.quote or "", item.text)
+                except Exception as exc:
+                    # A failed checker is not a verification result. Never substitute a
+                    # token-overlap heuristic or a provider error for a real YES/NO.
+                    tokens_used += int(getattr(exc, "token_usage", 0) or 0)
+                    code, outcome, details = _classify_checker_failure(exc)
+                    codes.append(code)
+                    _record_checker_diagnostic(
+                        checker_diagnostics, item.id, outcome, **details
+                    )
+                else:
+                    tokens_used += check_tokens
+                    _record_checker_diagnostic(
+                        checker_diagnostics,
+                        item.id,
+                        "supported" if supported else "rejected",
+                        tokens=check_tokens,
+                        provider=getattr(llm_client, "last_provider", None),
+                        attempts=[
+                            {"provider": a.provider, "outcome": a.outcome,
+                             "status_code": a.status_code, "latency_ms": a.latency_ms,
+                             "tokens": a.tokens}
+                            for a in getattr(llm_client, "provider_attempts", ())
+                        ],
+                    )
+                    if not supported:
+                        codes.append("CLAIM_NOT_SUPPORTED")
                 checker_ms += (time.perf_counter() - t_check) * 1000.0
-                tokens_used += check_tokens
-                if not supported:
-                    codes.append("CLAIM_NOT_SUPPORTED")
 
         if not codes and validation.valid:
             passed.append((item, validation))
@@ -158,6 +299,7 @@ def run_verification_pipeline(
     t_extract = time.perf_counter()
     tokens_used = 0
     validation_diagnostics: list[dict[str, object]] = []
+    checker_diagnostics: list[dict[str, object]] = []
     try:
         proposed_items, tokens_used = llm_client.extract_claims(sanitised.wrapped_prompt)
         validation_diagnostics = list(getattr(llm_client, "_last_validation_diagnostics", []))
@@ -166,14 +308,20 @@ def run_verification_pipeline(
         tokens_used = int(getattr(exc, "token_usage", 0) or 0)
         validation_diagnostics = list(getattr(exc, "diagnostics", []))
         mode = "rules_fallback"
-        fallback_reason = f"{type(exc).__name__}: {str(exc)[:120]}"
+        # Error messages can include provider response text or endpoint details.
+        fallback_reason = type(exc).__name__
         collected_errors.append("LLM_FALLBACK_TO_RULES")
     step_latencies_ms["extract"] = round((time.perf_counter() - t_extract) * 1000.0, 2)
 
+    rules_supplemented = False
     if mode == "llm" and (not proposed_items or llm_client.provider_name == "openai_compatible"):
         rules_items = extract_claims_with_rules(sanitised.clean_text)
         if not proposed_items:
             proposed_items = rules_items
+            if rules_items:
+                # The response is rules-generated when no LLM claims survived.
+                mode = "rules_fallback"
+                fallback_reason = "empty_llm_output"
         elif rules_items:
             existing_quotes = {(p.quote or "").strip().lower() for p in proposed_items if p.quote}
             existing_cats = {p.category.strip().lower() for p in proposed_items}
@@ -189,6 +337,10 @@ def run_verification_pipeline(
                     existing_quotes.add(r_quote)
                     existing_cats.add(r_item.category.strip().lower())
                     next_idx += 1
+                    rules_supplemented = True
+            if rules_supplemented:
+                mode = "mixed"
+                fallback_reason = "rules_supplementation"
 
     total_proposed_quotes = sum(1 for item in proposed_items if item.quote)
 
@@ -201,6 +353,7 @@ def run_verification_pipeline(
         max_tokens,
         start_time,
         max_time_seconds,
+        checker_diagnostics,
     )
     step_latencies_ms["validate_and_check"] = round((time.perf_counter() - t_val) * 1000.0, 2)
     step_latencies_ms["claim_checker"] = round(checker_ms, 2)
@@ -224,6 +377,12 @@ def run_verification_pipeline(
         elapsed = time.perf_counter() - start_time
         if tokens_used >= max_tokens or elapsed >= max_time_seconds:
             stopped_reason = "budget_exhausted"
+            break
+
+        # Retrying extraction cannot restore semantic verification. If every remaining
+        # failure is a checker outage/invalid response, stop instead of spending budget.
+        if all(codes and set(codes) <= CHECKER_UNVERIFIED_CODES for _, _, codes in failing):
+            stopped_reason = "checker_unverified"
             break
 
         retry_rounds += 1
@@ -253,6 +412,7 @@ def run_verification_pipeline(
             max_tokens,
             start_time,
             max_time_seconds,
+            checker_diagnostics,
         )
 
         for item, validation in passed_retry:
@@ -291,9 +451,9 @@ def run_verification_pipeline(
     # Safe degradation for any item still failing after bounded retries.
     rejected_claims: list[RejectedClaim] = []
     for item, validation, codes in failing:
-        # Safe degradation is limited to quote-grounded ambiguity; never Confirmed.
-        degradable_codes = {"VAGUE_TERM_CONFIRMED", "MISSING_TEMPORAL_ROLE", "INVALID_TEMPORAL_ROLE"}
-        if set(codes).issubset(degradable_codes) and codes and validation.start_offset is not None:
+        # Safe degradation is limited to quote-grounded ambiguity or unverified claims;
+        # never Confirmed. Unverified items keep their verbatim quote and offsets.
+        if set(codes).issubset(_DEGRADABLE_CODES) and codes and validation.start_offset is not None:
             verified_items.append(
                 BriefItem(
                     id=item.id,
@@ -303,7 +463,7 @@ def run_verification_pipeline(
                     quote=item.quote,
                     start_offset=validation.start_offset,
                     end_offset=validation.end_offset,
-                    reason=validation.reason or "Ambiguous temporal evidence requires clarification.",
+                    reason=_degradation_reason(set(codes), validation),
                     detail_keys=list(item.detail_keys),
                     temporal_role=validation.temporal_role,
                     downgraded=True,
@@ -324,6 +484,8 @@ def run_verification_pipeline(
 
     step_latencies_ms["total_verification"] = round((time.perf_counter() - start_time) * 1000.0, 2)
 
+    all_diagnostics = validation_diagnostics + checker_diagnostics
+
     telemetry = PipelineTelemetry(
         request_id=request_id,
         step_latencies_ms=step_latencies_ms,
@@ -331,7 +493,15 @@ def run_verification_pipeline(
         retry_rounds=retry_rounds,
         stopped_reason=stopped_reason,
         error_codes=sorted(set(collected_errors)),
-        validation_diagnostics=validation_diagnostics,
+        validation_diagnostics=all_diagnostics,
+        provider_attempts=[
+            {
+                "provider": a.provider, "operation": a.operation, "outcome": a.outcome,
+                "status_code": a.status_code, "latency_ms": a.latency_ms,
+                "tokens": a.tokens, "error_type": a.error_type,
+            }
+            for a in getattr(llm_client, "all_provider_attempts", ())
+        ],
     )
 
     return VerificationRunResult(
@@ -342,4 +512,5 @@ def run_verification_pipeline(
         retry_history=retry_history,
         mode=mode,
         fallback_reason=fallback_reason,
+        checker_diagnostics=checker_diagnostics,
     )

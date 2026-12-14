@@ -14,8 +14,12 @@ BriefReady/
 ├── .github/
 │   └── workflows/
 │       └── backend-ci.yml      # Runs pytest on PRs targeting main/master
+├── frontend/
+│   ├── src/                    # Canonical React product frontend
+│   ├── vercel.json             # Same-origin API rewrite for the React project
+│   └── package.json
 ├── Round1/
-│   ├── index.html              # Official static frontend
+│   ├── index.html              # Separate legacy Round 1 static frontend
 │   ├── questionUtils.js        # Deterministic question selection & message building
 │   └── shareLinks.js           # WhatsApp, SMS, and Email share-link builders
 └── backend/
@@ -23,7 +27,7 @@ BriefReady/
     │   ├── main.py             # FastAPI app, CORS, IP rate limiting, API routes
     │   ├── schemas.py          # Strict Pydantic v2 request/response & internal models
     │   ├── sanitiser.py        # 8,000-char limit, control-char stripping, untrusted-data wrapper
-    │   ├── llm_client.py       # Provider-agnostic LLM wrapper (NIM/OpenAI-compatible & Gemini, retries)
+    │   ├── llm_client.py       # Groq-primary/NIM-secondary provider clients and bounded retries
     │   ├── rules_extractor.py  # Deterministic regex/rules extractor & fallback engine
     │   ├── validators.py       # Fuzzy+exact quote/offset check, number/date & vague-term guardrails
     │   ├── state_machine.py    # Bounded orchestrator (max 2 retries, rules fallback, loop break)
@@ -38,8 +42,8 @@ BriefReady/
     │   ├── eval_dataset.json   # 18 test cases (happy path, vague, contradictions, injections)
     │   ├── test_validators.py  # Unit & API integration tests
     │   ├── test_part_a.py      # Part A reliability, fuzzy match, rules, composer & guidance tests
-    │   ├── test_benchmark.py   # Simulated pipeline vs. naive single-call baseline (offline mock)
-    │   └── live_benchmark.py   # Live-provider benchmark (skipped unless MOCK_LLM=false + LLM_API_KEY)
+    │   ├── test_benchmark.py   # Versioned mock/live benchmark integrity tests
+    │   └── live_benchmark.py   # Legacy live benchmark; not the Round 3 report
     ├── .env.example
     └── requirements.txt
 ```
@@ -55,7 +59,7 @@ BriefReady/
 
 2. **Proposal Extraction (`app/llm_client.py`)**
    - Extracts candidate claims labeled `Confirmed`, `Unclear`, or `Missing` (`quote: null` for `Missing`).
-   - Supports offline deterministic `MOCK_LLM=true` mode as well as `openai_compatible` and `gemini` providers.
+   - Supports deterministic mock mode, Groq-primary/NIM-secondary failover, and a legacy Gemini path.
 
 3. **Deterministic Validation & Temp-0 Claim Checking (`app/validators.py`)**
    - Verifies exact verbatim substring presence (`quote in clean_text`) and computes `(start_offset, end_offset)` in Python (`QUOTE_NOT_FOUND` on failure).
@@ -80,13 +84,18 @@ BriefReady/
 6. **Follow-Up Reply Merging (`app/reply_merger.py`)**
    - Splits client replies into exact character-offset sentences, verifies proposed updates verbatim against those sentences, keeps vague replies as `Unclear`, and returns `proposed_updates` without mutating existing `items` until the user explicitly accepts.
 
+Provider metadata uses `mode: "llm"` for provider-only analysis, `"mixed"` when deterministic
+rules supplement provider output, `"rules_fallback"` when rules produce the full extraction,
+and `"mock"` for offline mock execution. `rules_supplemented` is separate from the
+whole-request `rules_fallback_used` flag.
+
 ---
 
 ## API Endpoints
 
 | Method | Path | Description |
 | --- | --- | --- |
-| `GET` | `/api/health` | Service health and active extractor/checker model configuration |
+| `GET` | `/api/health` | Service health, provider configuration state, and active model configuration |
 | `POST` | `/api/analyze` | Runs the full verification pipeline on `{"text": "..."}` |
 | `POST` | `/api/merge-reply` | Verifies `{"items": [...], "reply": "..."}` against exact reply sentences |
 
@@ -114,10 +123,48 @@ pip install -r requirements.txt
 cp .env.example .env
 ```
 
-> Offline mode: the suite needs no API keys when `MOCK_LLM` is unset or `true`
-> (the code default is mock). Note `backend/.env.example` ships with `MOCK_LLM=false`
-> plus placeholder live credentials — set `MOCK_LLM=true` for a key-free offline run.
+> Offline mode: the backend defaults to mock mode when `MOCK_LLM` is unset. The checked-in
+> `backend/.env.example` deliberately sets `MOCK_LLM=false`; its placeholder keys are not
+> credentials. Set `MOCK_LLM=true` for a key-free local run.
 > CI (`.github/workflows/backend-ci.yml`) runs the suite with `MOCK_LLM=true`.
+
+#### Provider configuration (live mode)
+
+Live extraction uses an explicit ordered provider chain: **Groq primary → NVIDIA NIM
+secondary → deterministic rules fallback**. `NIM_API_KEY` is optional; when it is absent
+the secondary is disabled and provider failure goes straight to rules.
+
+| Variable | Purpose |
+| --- | --- |
+| `LLM_PRIMARY_PROVIDER` | `groq` (default) or `nim`. |
+| `LLM_SECONDARY_PROVIDER` | `nim` (default for a Groq primary), `groq`, or `none`. |
+| `GROQ_API_KEY` / `GROQ_BASE_URL` / `GROQ_EXTRACTOR_MODEL` / `GROQ_CHECKER_MODEL` | Independently configured Groq endpoint and models. |
+| `NIM_API_KEY` / `NIM_BASE_URL` / `NIM_EXTRACTOR_MODEL` / `NIM_CHECKER_MODEL` | Independently configured NVIDIA NIM endpoint and models. |
+
+**Precedence:** prefixed `GROQ_*`/`NIM_*` values win over the legacy single-provider
+aliases (`LLM_API_KEY`, `LLM_BASE_URL`, `EXTRACTOR_MODEL`, `CHECKER_MODEL`); legacy
+aliases apply to the **primary provider only** and never to the secondary. Missing
+fields fall back to documented provider defaults. In live mode a missing primary API
+key fails startup/request validation with an error naming the required variable —
+NIM is never selected as a silent primary. A legacy `LLM_BASE_URL` pointing at NVIDIA
+NIM while the primary is Groq is rejected with a migration hint; set
+`LLM_PRIMARY_PROVIDER=nim` explicitly. `LLM_PROVIDER=gemini` keeps the legacy Gemini
+path and bypasses the Groq/NIM chain.
+
+Per call, Groq is tried first. Rate limits, 5xx responses, timeouts, and transport
+errors are retried a bounded number of times by that provider, then NIM is attempted;
+401/403 are not retried on Groq and switch immediately. If both providers fail, a
+structured `ProviderFailoverError` carries provider attempts (no credentials or URLs)
+to the existing pipeline, which falls back to rules. Deterministic quote validation,
+grounding, and no-upgrade-on-retry rules still run after any provider response.
+
+Analysis metadata reports the configured primary/secondary providers, the provider
+that actually succeeded (or `rules` after extraction failure), and sanitized provider
+attempt outcomes, HTTP status, latency, and token usage. Failed calls contribute any
+reported token usage to the request total. Reply merging reports equivalent operation
+metadata. The health endpoint reports configuration only; `reachability` remains
+`unknown` because health checks never call providers. Credentials, URLs, prompts, and
+client text are not included in observability metadata.
 
 ### 2. Run the API Server
 
@@ -136,53 +183,97 @@ pytest -v -s
 ```
 
 In offline `MOCK_LLM=true` / rules mode the whole suite runs without any API key.
-**Every number in this subsection comes from a simulated, deterministic benchmark —
-no live LLM provider is called.** These results show that the verification pipeline
-behaves exactly as designed on the 18-case `tests/eval_dataset.json`; they are *not*
-measured model accuracy or a production performance claim.
+The former `tests/test_benchmark.py` simulated numbers are withdrawn: its baseline
+deliberately injected failures and was not a fair comparator. Use the Round 3
+evaluation command below. Mock timing is local deterministic execution, not provider
+latency or model accuracy.
 
-Simulated benchmark — `tests/test_benchmark.py` (18 cases, `MockLLMClient` + rules):
+The older `backend/tests/live_benchmark.py` is retained for compatibility and is not the
+Round 3 report. Use `python -m evaluation.run` for the versioned benchmark. Its per-case
+execution mode distinguishes provider-only (`live_llm`), mixed provider/rules (`mixed`),
+whole-request deterministic fallback (`rules_fallback`), and mock output.
 
-- **100.0%** quote validity vs. a **simulated ~88.6%** naive single-call baseline
-- **0.0%** ungrounded `Confirmed` rate (every `Confirmed` item has verified character offsets)
-- **18/18** simulated hallucinations caught and rejected
-- **0** vague terms (`0` vs `22` simulated baseline) and **0** prompt-injection overrides (`0` vs `2` simulated baseline) confirmed
-- Bounded retry loops (`<= 2` rounds, early exit on repeated error-set hash)
+#### Round 3 evaluation benchmark
 
-> **What the "baseline" is (scope):** the baseline is a *constructed* naive mock —
-> `MockLLMClient(simulate_hallucination=True)` run without the sanitiser, validators,
-> or retries — that deliberately injects hallucinated, vague, and prompt-injection
-> claims. It is a deterministic fixture used to demonstrate that the pipeline catches
-> those injections. It is **not** a measured single-call LLM baseline.
-
-> **What the latency is (scope):** in mock/rules mode the pipeline runs entirely
-> in-process, measuring single-digit to low-tens of milliseconds (~2–4 ms average,
-> ~13–16 ms p95 when measured locally). This is a **local wall-clock timing, not a
-> network or live-LLM measurement**, and it varies by machine and run. It is not a
-> production or provider-latency claim.
-
-#### Live benchmark — requires credentials, not run by default
-
-`tests/live_benchmark.py` measures the same invariants against a **real configured
-provider**. It is skipped unless **both** `MOCK_LLM=false` **and** `LLM_API_KEY` are
-set (`@pytest.mark.skipif`), so the default `pytest` run produces **no live numbers**
-and none are reported in this README. It uses whatever provider/model `backend/.env`
-configures through `LLM_PROVIDER`, `LLM_BASE_URL`, `EXTRACTOR_MODEL`, and
-`CHECKER_MODEL` (e.g. an OpenAI-compatible NVIDIA NIM or Groq endpoint); the model is
-not hard-coded. To run it (first 5 evaluation cases):
+Run the reproducible, no-network suite (18 brief cases and 11 reply cases):
 
 ```bash
-# backend/.env: MOCK_LLM=false, LLM_API_KEY=<key>, plus provider/model variables
 cd backend
-pytest -v -s tests/live_benchmark.py
+python -m evaluation.run --mode mock --output-dir evaluation/results
 ```
 
-It prints the execution-mode counts (LLM-backed vs. rules fallback), per-population
-Confirmed counts, ungrounded-`Confirmed` rate, vague-term recall, missing-slot accuracy,
-and p95 latency for the sampled cases.
+The command writes timestamped JSON and Markdown reports. JSON retains case IDs,
+expected labels, predictions, provenance checks, execution modes, outcomes, and
+available telemetry, but omits input/reply text and credentials. The report includes
+a concise `readme_summary`.
 
-> **Live-run status:** the benchmark reports `VALID` only when every sampled case was
-> LLM-backed, `DEGRADED` when only some cases were LLM-backed, and `INVALID` when no
-> case was LLM-backed. LLM-backed and fallback metrics are printed separately and are
-> never combined into a single live-LLM figure; a complete fallback fails the run
-> instead of passing on vacuous assertions. No live result is published here.
+To explicitly run against the provider configured for the backend:
+
+```bash
+cd backend
+python -m evaluation.run --mode live --output-dir evaluation/results
+```
+
+Live mode makes provider calls for both the current pipeline and baseline; the current
+pipeline may also make claim-check and retry calls and can incur provider costs.
+Configure the provider as described above before running.
+
+Live results record provider/model, timestamp, benchmark version, Git revision,
+worktree state, and an evaluation-input hash. `VALID` means every observation was
+provider-only; `DEGRADED` means an observation was mixed, fell back, or failed;
+`INVALID` means no provider-backed observation occurred. This status is a run-integrity
+classification, not a quality score. Mock, mixed, and whole-request rules-fallback
+populations are separate and are never presented as provider-only.
+
+Metrics use explicit denominators; empty denominators are `null`/unavailable, not zero
+or 100%. Quote validity checks exact evidence grounding, not semantic entailment.
+Semantic false-`Confirmed` rate, input/output token split, and monetary cost remain
+unavailable without adjudicated claim labels or richer provider telemetry. No
+statistical significance is claimed. The single-call baseline uses the same public
+extractor operation, prompt, and model configuration, then the same deterministic
+quote validation and gap scoring; it skips claim checking and state-machine retries.
+Provider-internal retries and schema repairs may still occur and are counted when the
+configured client exposes attempt telemetry.
+
+Run the evaluation integrity tests:
+
+```bash
+cd backend
+pytest -q tests/test_benchmark.py
+```
+
+#### Release verification commands
+
+Run these from the repository root. They use mocked/offline backend behavior and do not
+make provider calls:
+
+```powershell
+Set-Location frontend
+npm test
+npx tsc -b
+npm run build
+
+Set-Location ..\backend
+$env:MOCK_LLM = "true"
+python -m pytest -q
+python -m evaluation.run --mode mock --output-dir evaluation/results
+```
+
+On macOS/Linux, set `MOCK_LLM=true` in the shell before running the backend commands.
+The benchmark command writes local reports under `backend/evaluation/results`; do not
+describe these mock results as live-provider accuracy, latency, or failover evidence.
+
+## Frontends and deployment
+
+The **React application in `frontend/` is the canonical Round 3 submission frontend**.
+Its `frontend/vercel.json` rewrites same-origin `/api/*` requests to the configured
+BriefReady backend. `Round1/` is a separate legacy static frontend and must not be
+mistaken for the current React workflow.
+
+Repository configuration and `DEPLOY.md` identify the existing Vercel project
+`brief_ready_demo` as rooted at `Round1/`. No Vercel project-link metadata for
+`frontend/` is present in this repository, so the React frontend's remote project and
+deployment status are unverified. Keep the existing Round1 project intact; use a
+separate Vercel project rooted at `frontend/` for the canonical React deployment, with
+the React build output set to `dist`. Verify the deployed origin and API rewrite before
+claiming the React workflow is live.

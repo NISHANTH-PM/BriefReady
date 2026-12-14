@@ -20,7 +20,8 @@ from app.gap_finder import analyze_gaps_and_score
 from app.llm_client import (
     BaseLLMClient,
     get_llm_client,
-    is_mock_mode,
+    health_configuration,
+    resolve_actual_provider,
     validate_llm_startup_config,
 )
 from app.renderer import build_brief_fields, build_checklist, build_guidance, build_questions
@@ -135,19 +136,28 @@ def get_active_llm_client() -> BaseLLMClient:
 
 
 @app.get("/api/health", response_model=HealthResponse)
-def health_check(llm_client: BaseLLMClient = Depends(get_active_llm_client)) -> HealthResponse:
+def health_check() -> HealthResponse:
     """Return service health and active model configuration."""
-    api_key_set = bool(os.getenv("LLM_API_KEY", "").strip())
+    config = health_configuration()
+    try:
+        llm_client = get_llm_client() if config["configured"] else None
+    except Exception:
+        llm_client = None
     return HealthResponse(
         status="ok",
-        mock_llm=llm_client.provider_name == "mock",
-        provider=llm_client.provider_name,
-        extractor_model=llm_client.extractor_model,
-        checker_model=llm_client.checker_model,
+        mock_llm=config["state"] == "mock",
+        provider=config["provider"],
+        extractor_model=getattr(llm_client, "extractor_model", ""),
+        checker_model=getattr(llm_client, "checker_model", ""),
         max_retry_rounds=min(2, int(os.getenv("MAX_RETRY_ROUNDS", "2"))),
         fallback_available=True,
         fallback_mode="rules_fallback",
-        llm_configured=(not is_mock_mode()) and api_key_set,
+        llm_configured=config["configured"],
+        configuration_state=config["state"],
+        primary_provider=config["primary"],
+        secondary_provider=config["secondary"],
+        secondary_configured=config["secondary_configured"],
+        reachability="unknown",
     )
 
 
@@ -225,6 +235,8 @@ def analyze_request(
             "injection_signals_count": len(sanitised.injection_signals_detected),
             "step_latencies_ms": latencies,
             "token_usage": verification.telemetry.token_usage,
+            "provider_attempts": verification.telemetry.provider_attempts,
+            "rules_fallback_used": verification.mode == "rules_fallback",
             "retry_rounds": verification.telemetry.retry_rounds,
             "stopped_reason": verification.telemetry.stopped_reason,
             "error_codes": verification.telemetry.error_codes,
@@ -233,14 +245,27 @@ def analyze_request(
         }
     )
 
+    provider_config = health_configuration()
+    actual_provider = resolve_actual_provider(
+        llm_client, rules_fallback=verification.mode == "rules_fallback"
+    )
     meta = AnalyzeMeta(
         mode=verification.mode,  # type: ignore[arg-type]
-        provider=llm_client.provider_name,
+        provider=actual_provider,
         extractor_model=llm_client.extractor_model,
         checker_model=llm_client.checker_model,
         fallback_reason=verification.fallback_reason,
         project_type=gap_result.project_type,
         validation_diagnostics=verification.telemetry.validation_diagnostics,
+        primary_provider=(getattr(llm_client, "provider_names", (None,))[0]
+                          if hasattr(llm_client, "provider_names") else provider_config["primary"]),
+        secondary_provider=(getattr(llm_client, "provider_names", (None, None))[1]
+                            if len(getattr(llm_client, "provider_names", ())) > 1 else provider_config["secondary"]),
+        actual_provider=actual_provider,
+        provider_attempts=verification.telemetry.provider_attempts,
+        rules_fallback_used=verification.mode == "rules_fallback",
+        rules_supplemented=verification.mode == "mixed",
+        token_usage=verification.telemetry.token_usage,
     )
 
     return AnalyzeResponse(
@@ -285,6 +310,10 @@ def merge_reply_endpoint(
             "sentence_count": len(response.sentences),
             "proposed_updates_count": len(response.proposed_updates),
             "rejected_updates_count": len(response.rejected_updates),
+            "provider": response.meta.get("actual_provider", "unknown"),
+            "rules_fallback_used": response.meta.get("rules_fallback_used", False),
+            "token_usage": response.meta.get("token_usage", {}),
+            "provider_attempts": response.meta.get("provider_attempts", []),
             "latency_ms": round((time.perf_counter() - t0) * 1000.0, 2),
         }
     )

@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   ApiError,
   DEFAULT_ANALYZE_TIMEOUT_MS,
@@ -62,7 +62,13 @@ async function captureApiError(promise: Promise<unknown>): Promise<ApiError> {
 afterEach(() => {
   vi.useRealTimers();
   vi.unstubAllGlobals();
+  vi.unstubAllEnvs();
   vi.restoreAllMocks();
+});
+
+beforeEach(() => {
+  // Keep the user's local .env.local override out of tests for same-origin behavior.
+  vi.stubEnv('VITE_API_BASE_URL', '');
 });
 
 describe('resolveApiBaseUrl', () => {
@@ -291,7 +297,7 @@ const MERGE_RESPONSE = {
       category: 'Deadline',
       current_label: 'Unclear',
       proposed_label: 'Confirmed',
-      current_text: 'Target launch is unspecified',
+      current_text: 'target launch is October 18',
       proposed_text: 'October 18',
       reply_quote: 'Launch is October 18.',
       start_offset: 0,
@@ -315,6 +321,18 @@ const MERGE_RESPONSE = {
   ],
   items: [],
 };
+
+const MERGE_QUESTIONS: QuestionItem[] = [
+  {
+    id: 'q-deadline',
+    priority: 'must',
+    status: 'open',
+    text: 'What exact launch date are you targeting?',
+    linked_item_id: 'i-deadline',
+    source_quote: null,
+    why: 'No launch date stated',
+  },
+];
 
 function viewItem(overrides: Partial<BriefItem> = {}): BriefItem {
   return {
@@ -383,7 +401,7 @@ describe('mergeClientReply request mapping', () => {
     await mergeClientReply(
       [viewItem({ value: 'USER REWROTE THIS', edited_by_user: true })],
       'Launch is October 18.',
-      []
+      MERGE_QUESTIONS
     );
 
     const body = mergeRequestBody(fetchMock);
@@ -420,7 +438,7 @@ describe('mergeClientReply response handling', () => {
   it('maps verified proposed updates with their provenance', async () => {
     stubMergeFetch(MERGE_RESPONSE);
 
-    const result = await mergeClientReply([viewItem()], 'Launch is October 18.');
+    const result = await mergeClientReply([viewItem()], 'Launch is October 18.', MERGE_QUESTIONS);
 
     expect(result.mode).toBe('backend-api');
     expect(result.proposed_updates).toHaveLength(1);
@@ -438,7 +456,7 @@ describe('mergeClientReply response handling', () => {
   it('preserves rejected updates and their reasons instead of discarding them', async () => {
     stubMergeFetch(MERGE_RESPONSE);
 
-    const result = await mergeClientReply([viewItem()], 'Launch is October 18.');
+    const result = await mergeClientReply([viewItem()], 'Launch is October 18.', MERGE_QUESTIONS);
 
     expect(result.rejected_count).toBe(1);
     expect(result.rejected_updates).toHaveLength(1);
@@ -451,23 +469,64 @@ describe('mergeClientReply response handling', () => {
     const snapshot = JSON.parse(JSON.stringify(item));
     stubMergeFetch(MERGE_RESPONSE);
 
-    const result = await mergeClientReply([item], 'Launch is October 18.');
+    const result = await mergeClientReply([item], 'Launch is October 18.', MERGE_QUESTIONS);
 
     expect(result.proposed_updates[0]?.reply_quote).toBe('Launch is October 18.');
     // The original source evidence on the item is never overwritten by reply evidence.
     expect(item).toEqual(snapshot);
   });
 
-  it('tolerates a partial response with missing optional fields', async () => {
+  it('rejects a partial response instead of reporting an empty verified result', async () => {
     stubMergeFetch({ proposed_updates: [] });
 
-    const result = await mergeClientReply([viewItem()], 'Launch is October 18.');
+    const error = await captureApiError(
+      mergeClientReply([viewItem()], 'Launch is October 18.', MERGE_QUESTIONS)
+    );
+    expect(error.kind).toBe('invalid-response');
+  });
 
+  it('surfaces a non-JSON success response instead of switching verifier modes', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => new Response('<html>invalid</html>', { status: 200 }))
+    );
+
+    const error = await captureApiError(
+      mergeClientReply([viewItem()], 'Launch is October 18.', MERGE_QUESTIONS)
+    );
+    expect(error.kind).toBe('invalid-response');
+  });
+
+  it('rejects a proposal for an item outside the submitted open-item set', async () => {
+    stubMergeFetch({
+      ...MERGE_RESPONSE,
+      proposed_updates: [
+        {
+          ...MERGE_RESPONSE.proposed_updates[0],
+          item_id: 'unrelated-item',
+          source_question_id: null,
+        },
+      ],
+    });
+
+    const error = await captureApiError(
+      mergeClientReply([viewItem()], 'Launch is October 18.', MERGE_QUESTIONS)
+    );
+    expect(error.kind).toBe('invalid-response');
+  });
+
+  it('returns a valid empty backend result as no matches', async () => {
+    stubMergeFetch({
+      sentences: [],
+      proposed_updates: [],
+      rejected_updates: [],
+      items: [],
+    });
+
+    const result = await mergeClientReply([viewItem()], 'No answer was provided.', MERGE_QUESTIONS);
+
+    expect(result.mode).toBe('backend-api');
     expect(result.proposed_updates).toEqual([]);
-    expect(result.rejected_updates).toEqual([]);
-    expect(result.rejected_count).toBe(0);
-    expect(result.sentences).toEqual([]);
-    expect(result.items).toEqual([]);
   });
 
   it('does not auto-apply proposed updates to the source items', async () => {
@@ -475,7 +534,7 @@ describe('mergeClientReply response handling', () => {
     const snapshot = JSON.parse(JSON.stringify(items));
     stubMergeFetch(MERGE_RESPONSE);
 
-    const result = await mergeClientReply(items, 'Launch is October 18.');
+    const result = await mergeClientReply(items, 'Launch is October 18.', MERGE_QUESTIONS);
 
     expect(result.proposed_updates).toHaveLength(1);
     // Nothing is applied until the user explicitly accepts a proposal.
@@ -519,7 +578,7 @@ describe('request lifecycle and timeout strategy', () => {
     vi.useFakeTimers();
     vi.stubGlobal('fetch', delayedJsonResponse(MERGE_RESPONSE, 20000));
 
-    const pending = mergeClientReply([viewItem()], 'Launch is October 18.');
+    const pending = mergeClientReply([viewItem()], 'Launch is October 18.', MERGE_QUESTIONS);
     await vi.advanceTimersByTimeAsync(20000);
     const result = await pending;
 
@@ -619,6 +678,58 @@ describe('request lifecycle and timeout strategy', () => {
     const result = await mergeClientReply([viewItem()], 'Launch is October 18.');
 
     expect(result.mode).toBe('offline-verifier');
+  });
+
+  it('does not map an unrelated dated event to a kickoff or launch requirement offline', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => {
+        throw new TypeError('Failed to fetch');
+      })
+    );
+
+    const result = await mergeClientReply(
+      [viewItem()],
+      'Figma files arrive October 10.',
+      MERGE_QUESTIONS
+    );
+
+    expect(result.mode).toBe('offline-verifier');
+    expect(result.proposed_updates).toEqual([]);
+  });
+
+  it('does not map a speed metric to an unrelated vague-term item offline', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => {
+        throw new TypeError('Failed to fetch');
+      })
+    );
+
+    const result = await mergeClientReply(
+      [
+        viewItem({
+          id: 'premium',
+          label: 'Premium feel',
+          category: 'Vague Terms',
+          backend_category: undefined,
+          source_quote: 'feel premium',
+          original_text: 'The site should feel premium.',
+        }),
+        viewItem({
+          id: 'fast',
+          label: 'Fast mobile load',
+          category: 'Vague Terms',
+          backend_category: undefined,
+          source_quote: 'load fast on mobile',
+          original_text: 'The pages should load fast on mobile.',
+        }),
+      ],
+      'Fast means the mobile pages load within 2.5 seconds.'
+    );
+
+    expect(result.mode).toBe('offline-verifier');
+    expect(result.proposed_updates.map((proposal) => proposal.item_id)).toEqual(['fast']);
   });
 
   it('keeps HTTP 400 and 429 handling unchanged', async () => {

@@ -26,7 +26,7 @@ export type QuestionStatus = 'open' | 'answered' | 'dismissed';
 export type ChecklistStatus = 'confirmed' | 'unclear' | 'missing';
 
 /** Execution mode reported in `meta`. Mirrors `AnalyzeMeta.mode`. */
-export type AnalyzeMode = 'llm' | 'rules_fallback' | 'mock';
+export type AnalyzeMode = 'llm' | 'mixed' | 'rules_fallback' | 'mock';
 
 /** Verified item returned to the frontend. Mirrors `BriefItem`. */
 export interface BriefItem {
@@ -139,6 +139,8 @@ export interface Meta {
   fallback_reason: string | null;
   project_type: string;
   validation_diagnostics: Array<Record<string, unknown>>;
+  rules_supplemented: boolean;
+  rules_fallback_used: boolean;
 }
 
 /** Full response returned by `POST /api/analyze`. Mirrors `AnalyzeResponse`. */

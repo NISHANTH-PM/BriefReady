@@ -1,0 +1,329 @@
+[
+  {
+    "id": "greennest-mobile-2-5s",
+    "tags": ["greennest", "exact", "measurable"],
+    "items": [
+      {
+        "id": "gn-mobile",
+        "label": "Unclear",
+        "category": "Vague term",
+        "text": "The mobile page-load target for fast is not specified.",
+        "quote": "load fast on mobile",
+        "detail_keys": ["design_style"]
+      }
+    ],
+    "questions": [
+      {
+        "id": "q-mobile",
+        "priority": "must",
+        "status": "open",
+        "text": "What is the measurable mobile page-load target for \"fast\"?",
+        "linked_item_id": "gn-mobile",
+        "source_quote": "load fast on mobile"
+      }
+    ],
+    "reply": "Mobile pages must load within 2.5 seconds on a typical mobile connection.",
+    "expected_labels": {"gn-mobile": "Confirmed"},
+    "partial_item_ids": []
+  },
+  {
+    "id": "greennest-kickoff-business-days",
+    "tags": ["greennest", "relative_deadline", "business_days"],
+    "items": [
+      {
+        "id": "gn-kickoff",
+        "label": "Missing",
+        "category": "Deadline",
+        "text": "Project kickoff timing is not specified.",
+        "detail_keys": ["deadline"],
+        "temporal_role": "commitment"
+      }
+    ],
+    "questions": [
+      {
+        "id": "q-kickoff",
+        "priority": "must",
+        "status": "open",
+        "text": "When can the project kickoff or start?",
+        "linked_item_id": "gn-kickoff"
+      }
+    ],
+    "reply": "We can kick off within the next two business days.",
+    "expected_labels": {"gn-kickoff": "Unclear"},
+    "partial_item_ids": ["gn-kickoff"]
+  },
+  {
+    "id": "greennest-unrelated-figma-date",
+    "tags": ["greennest", "unrelated_date", "negative"],
+    "items": [
+      {
+        "id": "gn-launch",
+        "label": "Missing",
+        "category": "Deadline",
+        "text": "The website launch date is not specified.",
+        "detail_keys": ["deadline"],
+        "temporal_role": "commitment"
+      }
+    ],
+    "questions": [
+      {
+        "id": "q-launch",
+        "priority": "must",
+        "status": "open",
+        "text": "What is the target website launch date?",
+        "linked_item_id": "gn-launch"
+      }
+    ],
+    "reply": "Figma files arrive October 10.",
+    "expected_labels": {},
+    "partial_item_ids": []
+  },
+  {
+    "id": "partial-content-owner",
+    "tags": ["content", "role"],
+    "items": [
+      {
+        "id": "content-owner",
+        "label": "Missing",
+        "category": "Content",
+        "text": "The content and copy provider is not specified.",
+        "detail_keys": ["content_owner"]
+      }
+    ],
+    "questions": [
+      {
+        "id": "q-content",
+        "priority": "must",
+        "status": "open",
+        "text": "Who will provide the content and copy?",
+        "linked_item_id": "content-owner"
+      }
+    ],
+    "reply": "Our internal designer will provide the copy.",
+    "expected_labels": {"content-owner": "Confirmed"},
+    "partial_item_ids": []
+  },
+  {
+    "id": "numbered-answers-out-of-order",
+    "tags": ["numbered", "partial", "scope", "content"],
+    "items": [
+      {
+        "id": "site-pages",
+        "label": "Missing",
+        "category": "Scope",
+        "text": "The required website pages are not specified.",
+        "detail_keys": ["scope"]
+      },
+      {
+        "id": "content-owner",
+        "label": "Missing",
+        "category": "Content",
+        "text": "The content provider is not specified.",
+        "detail_keys": ["content_owner"]
+      }
+    ],
+    "questions": [
+      {
+        "id": "q-pages",
+        "priority": "must",
+        "status": "open",
+        "text": "Which pages or screens should the site include?",
+        "linked_item_id": "site-pages"
+      },
+      {
+        "id": "q-content",
+        "priority": "must",
+        "status": "open",
+        "text": "Who will provide the content and copy?",
+        "linked_item_id": "content-owner"
+      }
+    ],
+    "reply": "1. Internal designer\n2. landing, login, sales.",
+    "expected_labels": {"site-pages": "Confirmed", "content-owner": "Unclear"},
+    "partial_item_ids": ["content-owner"]
+  },
+  {
+    "id": "punctuation-one-paragraph",
+    "tags": ["punctuation", "paragraph_variation", "multiple_answers", "business_days"],
+    "items": [
+      {
+        "id": "mobile",
+        "label": "Unclear",
+        "category": "Vague Terms",
+        "text": "The mobile page-load target is not specified.",
+        "quote": "load fast on mobile",
+        "detail_keys": ["design_style"]
+      },
+      {
+        "id": "kickoff",
+        "label": "Missing",
+        "category": "Dates",
+        "text": "Kickoff timing is not specified.",
+        "detail_keys": ["deadline"],
+        "temporal_role": "commitment"
+      }
+    ],
+    "questions": [
+      {
+        "id": "q-mobile",
+        "priority": "must",
+        "status": "open",
+        "text": "What is the measurable mobile load target for \"fast\"?",
+        "linked_item_id": "mobile"
+      },
+      {
+        "id": "q-kickoff",
+        "priority": "must",
+        "status": "open",
+        "text": "When can the project kickoff or start?",
+        "linked_item_id": "kickoff"
+      }
+    ],
+    "reply": "Mobile pages: load in 2.5 seconds (max); kickoff: within the next two business days!",
+    "expected_labels": {"mobile": "Confirmed", "kickoff": "Unclear"},
+    "partial_item_ids": ["kickoff"]
+  },
+  {
+    "id": "similar-word-speed-is-not-premium",
+    "tags": ["false_match", "similar_words", "vague_terms"],
+    "items": [
+      {
+        "id": "premium",
+        "label": "Unclear",
+        "category": "Vague term",
+        "text": "The meaning of premium is not specified.",
+        "quote": "feel premium",
+        "detail_keys": ["design_style"]
+      },
+      {
+        "id": "fast",
+        "label": "Unclear",
+        "category": "Vague term",
+        "text": "The mobile speed target is not specified.",
+        "quote": "load fast on mobile",
+        "detail_keys": ["design_style"]
+      }
+    ],
+    "questions": [
+      {
+        "id": "q-premium",
+        "priority": "must",
+        "status": "open",
+        "text": "What does premium mean in concrete terms?",
+        "linked_item_id": "premium"
+      },
+      {
+        "id": "q-fast",
+        "priority": "must",
+        "status": "open",
+        "text": "What measurable target does \"fast\" mean for mobile pages?",
+        "linked_item_id": "fast"
+      }
+    ],
+    "reply": "Fast means the mobile pages load within 2.5 seconds.",
+    "expected_labels": {"fast": "Confirmed"},
+    "partial_item_ids": []
+  },
+  {
+    "id": "relative-start-tomorrow",
+    "tags": ["relative_deadline", "startup"],
+    "items": [
+      {
+        "id": "start",
+        "label": "Missing",
+        "category": "Deadline",
+        "text": "The project start date is not specified.",
+        "detail_keys": ["deadline"],
+        "temporal_role": "commitment"
+      }
+    ],
+    "questions": [
+      {
+        "id": "q-start",
+        "priority": "must",
+        "status": "open",
+        "text": "When can the project start?",
+        "linked_item_id": "start"
+      }
+    ],
+    "reply": "We can start tomorrow.",
+    "expected_labels": {"start": "Unclear"},
+    "partial_item_ids": ["start"]
+  },
+  {
+    "id": "budget-exact-answer",
+    "tags": ["exact", "budget", "ecommerce"],
+    "items": [
+      {
+        "id": "budget",
+        "label": "Missing",
+        "category": "Budget",
+        "text": "The project budget is not specified.",
+        "detail_keys": ["budget"]
+      }
+    ],
+    "questions": [
+      {
+        "id": "q-budget",
+        "priority": "must",
+        "status": "open",
+        "text": "What is the approved project budget?",
+        "linked_item_id": "budget"
+      }
+    ],
+    "reply": "Approved budget: $4,500.",
+    "expected_labels": {"budget": "Confirmed"},
+    "partial_item_ids": []
+  },
+  {
+    "id": "unrelated-count-and-date-not-budget",
+    "tags": ["false_match", "budget", "negative"],
+    "items": [
+      {
+        "id": "budget",
+        "label": "Missing",
+        "category": "Budget",
+        "text": "The approved project budget is not specified.",
+        "detail_keys": ["budget"]
+      }
+    ],
+    "questions": [
+      {
+        "id": "q-budget",
+        "priority": "must",
+        "status": "open",
+        "text": "What is the approved budget range or cap?",
+        "linked_item_id": "budget"
+      }
+    ],
+    "reply": "The five-page site launches on October 10.",
+    "expected_labels": {},
+    "partial_item_ids": []
+  },
+  {
+    "id": "business-days-first-draft-delivery",
+    "tags": ["relative_deadline", "business_days", "partial"],
+    "items": [
+      {
+        "id": "delivery",
+        "label": "Missing",
+        "category": "Dates",
+        "text": "The first draft timing is not specified.",
+        "detail_keys": ["deadline"],
+        "temporal_role": "commitment"
+      }
+    ],
+    "questions": [
+      {
+        "id": "q-delivery",
+        "priority": "must",
+        "status": "open",
+        "text": "When will the first draft be ready?",
+        "linked_item_id": "delivery"
+      }
+    ],
+    "reply": "The first draft should be ready in five business days.",
+    "expected_labels": {"delivery": "Unclear"},
+    "partial_item_ids": ["delivery"]
+  }
+]

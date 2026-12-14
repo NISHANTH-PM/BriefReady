@@ -263,8 +263,8 @@ def test_api_health_flags() -> None:
     assert "checker_model" in data
 
 
-def test_hinglish_llm_mode_supplements_with_rules_extractor() -> None:
-    """Verify Fix #44: when mode='llm' returns empty/partial items on Hinglish, rules_extractor supplements."""
+def test_empty_llm_output_supplements_with_rules_fallback() -> None:
+    """Empty LLM output is reported as rules fallback when rules supply the claims."""
     class EmptyLLM(BaseLLMClient):
         provider_name = "openai_compatible"
         extractor_model = NIM_DEFAULT_EXTRACTOR_MODEL
@@ -287,7 +287,8 @@ def test_hinglish_llm_mode_supplements_with_rules_extractor() -> None:
     text = "bhai ek simple website bana do jaldi, budget 20k hai"
     sanitised = sanitise_input(text)
     ver = run_verification_pipeline(sanitised, EmptyLLM())
-    assert ver.mode == "llm"
+    assert ver.mode == "rules_fallback"
+    assert ver.fallback_reason == "empty_llm_output"
     assert len(ver.verified_items) >= 2
     assert any(i.label == "Unclear" and "20k" in (i.quote or "") for i in ver.verified_items)
     assert any(i.label == "Unclear" and "simple" in (i.quote or "").lower() for i in ver.verified_items)

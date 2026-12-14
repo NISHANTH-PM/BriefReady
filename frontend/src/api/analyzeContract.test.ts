@@ -152,6 +152,8 @@ const FULL_RESPONSE: AnalyzeResponse = {
     fallback_reason: null,
     project_type: 'website',
     validation_diagnostics: [],
+    rules_supplemented: false,
+    rules_fallback_used: false,
   },
   project_type: 'website',
 };

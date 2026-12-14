@@ -51,7 +51,7 @@ export const BrandMark: React.FC<BrandMarkProps> = ({ onDark = false }) => {
         >
           BriefReady
         </span>
-        <span
+        {/* <span
           className="text-[11px] font-bold uppercase tracking-[0.14em] px-2 py-0.5 rounded border"
           style={{
             color: onDark ? '#DDF0E5' : 'var(--accent-primary)',
@@ -60,7 +60,7 @@ export const BrandMark: React.FC<BrandMarkProps> = ({ onDark = false }) => {
           }}
         >
           Verifier
-        </span>
+        </span> */}
       </div>
     </div>
   );

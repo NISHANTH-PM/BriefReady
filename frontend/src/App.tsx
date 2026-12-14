@@ -455,7 +455,7 @@ export function App() {
         <div className="max-w-[1440px] mx-auto px-4 sm:px-6 h-14 flex items-center justify-between gap-4">
           <div className="flex items-center gap-4 min-w-0">
             <BrandMark onDark />
-            <p
+            {/* <p
               className="hidden md:block text-xs truncate border-l pl-4"
               style={{
                 borderColor: 'rgba(255,255,255,0.16)',
@@ -463,7 +463,7 @@ export function App() {
               }}
             >
               Turn vague client messages into honest briefs, proven by exact quotes
-            </p>
+            </p> */}
           </div>
 
           <button

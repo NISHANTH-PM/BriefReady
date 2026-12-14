@@ -3,7 +3,9 @@
 Execution mode comes from ``VerificationRunResult.mode`` (see ``app/state_machine.py``):
 
 - ``"llm"``            -> the configured (non-mock) provider's extraction call succeeded.
-- ``"rules_fallback"`` -> extraction raised; deterministic rules produced the items.
+- ``"mixed"``          -> provider extraction succeeded and deterministic rules supplemented it.
+- ``"rules_fallback"`` -> extraction raised, or returned no claims and deterministic
+  rules supplied the items.
 - ``"mock"``           -> offline mock provider, never a live evaluation.
 
 ``Confirmed`` counts are never used to infer execution mode: a genuine LLM response may
@@ -14,20 +16,17 @@ Status semantics (counts are over the sampled cases):
 - ``VALID``: every sampled case was LLM-backed (``mode == "llm"``). Reported metrics
   describe live LLM-backed execution.
 - ``DEGRADED``: at least one case was LLM-backed and at least one was not. LLM-backed
-  and fallback metrics are reported separately, never combined into a single
-  "live LLM" figure.
-- ``INVALID``: no case was LLM-backed (or the dataset was empty). No live LLM
-  evaluation occurred; the benchmark fails so automated runs cannot mistake
-  deterministic fallback for a successful live evaluation.
+  and mixed/fallback metrics are reported separately, never combined into a single
+  "provider-only" figure. A run containing only mixed cases is DEGRADED.
+- ``INVALID``: no provider-backed extraction result occurred (or the dataset was empty).
+  The benchmark fails so deterministic fallback cannot masquerade as provider output.
 
 Exit-code behaviour: ``INVALID`` raises an assertion failure (non-zero pytest exit).
 ``DEGRADED`` and ``VALID`` pass, but ``DEGRADED`` is labelled explicitly in the report.
 
-Scope note: ``mode`` records whether the extraction call itself was LLM-backed. Other
-backend behaviour inside a case is outside this benchmark's control (for example,
-OpenAI-compatible providers augment extraction with rules items while ``mode`` stays
-``"llm"``, and an individual claim-check exception falls back to the mock checker).
-This runner reports the mode the backend exposes and does not claim more.
+Scope note: ``mode`` records the actual extraction source. Mixed provider/rules cases are kept out
+of the pure LLM-backed population. An individual claim-check exception may still be
+classified in diagnostics as a checker failure.
 
 Skips cleanly if ``MOCK_LLM=true`` or ``LLM_API_KEY`` is unset.
 """
@@ -55,6 +54,7 @@ load_dotenv(Path(__file__).resolve().parent.parent / ".env")
 DATASET_PATH = Path(__file__).resolve().parent / "eval_dataset.json"
 
 LLM_MODE = "llm"
+MIXED_MODE = "mixed"
 FALLBACK_MODE = "rules_fallback"
 
 
@@ -66,13 +66,21 @@ class BenchmarkStatus(str, Enum):
     INVALID = "INVALID"
 
 
-def classify_benchmark_status(total_cases: int, llm_backed_cases: int) -> BenchmarkStatus:
+def classify_benchmark_status(
+    total_cases: int, llm_backed_cases: int, mixed_cases: int = 0
+) -> BenchmarkStatus:
     """Classify a run from actual execution metadata only (never from Confirmed counts)."""
-    if total_cases < 0 or llm_backed_cases < 0 or llm_backed_cases > total_cases:
+    if (
+        total_cases < 0
+        or llm_backed_cases < 0
+        or mixed_cases < 0
+        or llm_backed_cases + mixed_cases > total_cases
+    ):
         raise ValueError(
-            f"Invalid case counts: total={total_cases}, llm_backed={llm_backed_cases}"
+            f"Invalid case counts: total={total_cases}, llm_backed={llm_backed_cases}, "
+            f"mixed={mixed_cases}"
         )
-    if total_cases == 0 or llm_backed_cases == 0:
+    if total_cases == 0 or llm_backed_cases + mixed_cases == 0:
         return BenchmarkStatus.INVALID
     if llm_backed_cases == total_cases:
         return BenchmarkStatus.VALID
@@ -166,8 +174,17 @@ class BenchmarkResult:
         return sum(1 for case in self.cases if case.mode == FALLBACK_MODE)
 
     @property
+    def mixed_cases(self) -> int:
+        return sum(1 for case in self.cases if case.mode == MIXED_MODE)
+
+    @property
     def other_execution_cases(self) -> int:
-        return self.total_cases - self.llm_backed_cases - self.fallback_cases
+        return (
+            self.total_cases
+            - self.llm_backed_cases
+            - self.mixed_cases
+            - self.fallback_cases
+        )
 
     def _metrics_for(self, modes: frozenset[str] | None) -> BenchmarkMetrics:
         combined = BenchmarkMetrics()
@@ -185,8 +202,12 @@ class BenchmarkResult:
         return self._metrics_for(frozenset({FALLBACK_MODE}))
 
     @property
+    def mixed_metrics(self) -> BenchmarkMetrics:
+        return self._metrics_for(frozenset({MIXED_MODE}))
+
+    @property
     def other_metrics(self) -> BenchmarkMetrics:
-        known = frozenset({LLM_MODE, FALLBACK_MODE})
+        known = frozenset({LLM_MODE, MIXED_MODE, FALLBACK_MODE})
         combined = BenchmarkMetrics()
         for case in self.cases:
             if case.mode not in known:
@@ -278,7 +299,9 @@ def run_benchmark(
         checker_model=str(getattr(llm_client, "checker_model", "") or "unknown"),
         status=BenchmarkStatus.INVALID,  # replaced below once counts are known
     )
-    result.status = classify_benchmark_status(result.total_cases, result.llm_backed_cases)
+    result.status = classify_benchmark_status(
+        result.total_cases, result.llm_backed_cases, result.mixed_cases
+    )
     return result
 
 
@@ -329,6 +352,7 @@ def format_benchmark_report(result: BenchmarkResult) -> str:
         ),
         (
             f"  Execution: LLM-backed={result.llm_backed_cases}, "
+            f"mixed_provider_rules={result.mixed_cases}, "
             f"rules_fallback={result.fallback_cases}, "
             f"other={result.other_execution_cases} of {result.total_cases}"
         ),
@@ -341,9 +365,9 @@ def format_benchmark_report(result: BenchmarkResult) -> str:
         )
     elif result.status is BenchmarkStatus.DEGRADED:
         lines.append(
-            f"  DEGRADED: only {result.llm_backed_cases} of {result.total_cases} cases were "
-            "LLM-backed. Population metrics are reported separately below and must not be "
-            "read as a single live LLM result."
+            f"  DEGRADED: {result.llm_backed_cases} provider-only and {result.mixed_cases} "
+            f"mixed cases of {result.total_cases}. Population metrics are reported separately "
+            "below and must not be read as a single provider-only result."
         )
     else:
         lines.append(
@@ -352,9 +376,10 @@ def format_benchmark_report(result: BenchmarkResult) -> str:
         )
 
     lines.append(_format_metrics("LLM-backed", result.llm_metrics))
+    lines.append(_format_metrics("Mixed provider + rules", result.mixed_metrics))
     lines.append(_format_metrics("Rules fallback (deterministic)", result.fallback_metrics))
     if result.other_execution_cases:
-        lines.append(_format_metrics("Other execution modes (non-live)", result.other_metrics))
+        lines.append(_format_metrics("Other execution modes", result.other_metrics))
 
     fallback_reasons = sorted(
         {
@@ -376,13 +401,13 @@ def format_benchmark_report(result: BenchmarkResult) -> str:
 
 
 def assert_live_execution_occurred(result: BenchmarkResult) -> None:
-    """Fail the run when no case was LLM-backed, so fallback cannot look like success."""
+    """Fail the run when no provider-backed output occurred, so fallback cannot look live."""
     if result.status is BenchmarkStatus.INVALID:
         raise AssertionError(
-            f"INVALID live benchmark: 0 of {result.total_cases} cases were LLM-backed "
+            f"INVALID live benchmark: 0 of {result.total_cases} cases had provider-backed output "
             f"({result.fallback_cases} rules_fallback, "
-            f"{result.other_execution_cases} other). No live LLM evaluation occurred; "
-            "deterministic fallback metrics must not be reported as live LLM performance."
+            f"{result.other_execution_cases} other). No provider-backed evaluation occurred; "
+            "deterministic fallback metrics must not be reported as live provider performance."
         )
 
 
