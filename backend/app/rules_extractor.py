@@ -33,7 +33,7 @@ _PAGES_COUNT_RX = re.compile(
 
 _NAMED_PAGE_RX = re.compile(
     r"\b(?:About(?:\s+Us)?(?:\s+story)?|Home|Contact(?:\s+Us)?|Pricing|FAQ|Menu|Shop|Blog|Gallery|"
-    r"Landing|Checkout|Product|Services|Team|Careers)\s+page\b",
+    r"Landing|Checkout|Product|Services|Team|Careers)\s+pages?\b",
     re.IGNORECASE,
 )
 
@@ -107,8 +107,9 @@ _PLATFORM_RX = re.compile(
 
 _FEATURE_RX = re.compile(
     r"\b(?:monthly\s+subscription\s+flow|subscription\s+flow|subscriptions?|login|sign-?up|"
+    r"(?:enterprise\s+)?sso|single\s+sign-?on|multi-vendor|ai\s+recommendations?|"
     r"payments?|checkout|blog|contact\s+form|online\s+ordering|booking(?:\s+system)?|"
-    r"dashboard|admin\s+panel|admin\s+portal|gallery|search|newsletter|e-?commerce|"
+    r"dashboards?|admin\s+panel|admin\s+portal|gallery|search|newsletter|e-?commerce|"
     r"role-based\s+access|multi-language|CRM\s+integration|analytics|calendar\s+sync|live\s+chat)\b",
     re.IGNORECASE,
 )
@@ -217,7 +218,12 @@ _AUDIENCE_GROUP_RX = re.compile(
     r"wholesalers?|business(?:es)?|companies|enterprises?|startups?|organisations?|"
     r"organizations?|stores?|shops?|teams?|professionals?|developers?|founders?|"
     r"students?|teachers?|parents?|families|children|adults?|patients?|households?|"
-    r"men|women|people|creators?|designers?|agencies|nonprofits?)\b",
+    r"men|women|people|creators?|designers?|agencies|nonprofits?|"
+    r"roasters?|cafes?|restaurants?|salons?|clinics?|studios?|schools?|"
+    r"universit(?:y|ies)|colleges?|vendors?|sellers?|freelancers?|makers?|"
+    r"readers?|listeners?|viewers?|members?|subscribers?|athletes?|runners?|"
+    r"gamers?|travelers?|travellers?|hosts?|guests?|artists?|musicians?|"
+    r"photographers?|consultants?|contractors?|builders?|owners?)\b",
     re.IGNORECASE,
 )
 _UNCERTAIN_AUDIENCE_RX = re.compile(
@@ -233,11 +239,15 @@ def _budget_answer_has_amount(reply_sentence: str) -> bool:
     if _MONEY_RX.fullmatch(stripped):
         return True
 
-    amount_spans = [match.span() for match in _MONEY_RX.finditer(reply_sentence)]
-    amount_spans.extend(
+    for match in _MONEY_RX.finditer(reply_sentence):
+        following = reply_sentence[match.end() : match.end() + 32]
+        if not _NON_MONETARY_QUANTITY_UNIT_RX.match(following):
+            return True
+
+    amount_spans = [
         match.span()
         for match in re.finditer(r"\b\d[\d,]*(?:\.\d+)?\b", reply_sentence)
-    )
+    ]
     for start, end in amount_spans:
         following = reply_sentence[end : end + 32]
         if _NON_MONETARY_QUANTITY_UNIT_RX.match(following):
@@ -250,14 +260,23 @@ def _budget_answer_has_amount(reply_sentence: str) -> bool:
     return False
 
 
+_PAGE_LIST_PREFIX_RX = re.compile(
+    r"^(?:(?:pages?|screens?|required\s+pages?|included\s+pages?)\s*[:\-]\s*|"
+    r"(?:we\s+need|include|add)\s+)",
+    re.IGNORECASE,
+)
+
+
 def _has_page_answer(reply_sentence: str) -> bool:
     """Recognize explicit page names, including short comma/and-separated lists."""
     if _NAMED_PAGE_RX.search(reply_sentence):
         return True
+    cleaned = _PAGE_LIST_PREFIX_RX.sub("", reply_sentence.strip())
     parts = [
         part.strip(" \t.,;:!?-\"'")
-        for part in re.split(r"\s*(?:,|;|\band\b)\s*", reply_sentence, flags=re.IGNORECASE)
+        for part in re.split(r"\s*(?:,|;|\band\b)\s*", cleaned, flags=re.IGNORECASE)
     ]
+    parts = [p for p in parts if p]
     if len(parts) == 1:
         return bool(_PAGE_LIST_ITEM_RX.fullmatch(parts[0]))
     return len(parts) > 1 and all(_PAGE_LIST_ITEM_RX.fullmatch(part) for part in parts)
@@ -402,12 +421,12 @@ def _question_is_addressed(question: QuestionItem, reply_sentence: str) -> bool:
         return bool(_FEATURE_RX.search(reply_sentence))
     if re.search(r"\b(?:pages?|screens?)\b", question_text):
         return _has_page_answer(reply_sentence)
-    if re.search(r"\b(?:approv|sign[- ]?off|acceptance|finished|release-ready)\b", question_text):
+    if re.search(r"\b(?:approv\w*|signs?[- ]?off|acceptance|finished|release-ready)\b", question_text):
         return bool(
             _DONE_RX.search(reply_sentence)
-            or re.search(r"\b(?:approves?|approval|approved|sign[- ]?off|acceptance)\b", reply_sentence, re.IGNORECASE)
+            or re.search(r"\b(?:approves?|approval|approved|signs?[- ]?off|acceptance)\b", reply_sentence, re.IGNORECASE)
             or (
-                re.search(r"\b(?:who|approv)\b", question_text)
+                re.search(r"\b(?:who|approv\w*)\b", question_text)
                 and _APPROVER_ROLE_LIST_RX.fullmatch(
                     reply_sentence.strip(" \t.,;:!?-\"'")
                 )
@@ -752,138 +771,215 @@ def extract_claims_with_rules(
     return deduped
 
 
+REVISION_CUE_RX = re.compile(
+    r"\b(?:not\s+[^.,;!?]+,\s*(?:make\s+it|it'?s|budget\s+is|actually)|"
+    r"instead\s+of|changed\s+(?:our|my)\s+mind|actually|make\s+it|"
+    r"switch(?:ing)?\s+to|replace|no\s+longer|cancel|drop|remove|rather\s+than)\b",
+    re.IGNORECASE,
+)
+
+HEDGE_UNCERTAINTY_RX = re.compile(
+    r"\b(?:not\s+sure|unsure|maybe|might|still\s+deciding|tbd|pending|tentative(?:ly)?|undecided)\b",
+    re.IGNORECASE,
+)
+
+
+_FORMAT_SPEC_RX = re.compile(
+    r"\b(?:A[0-6]|letter|legal|print\s+pdf|16:9|9:16|4:5|1:1|4K|1080p|720p|"
+    r"\d+(?:\.\d+)?\s?[x×]\s?\d+(?:\.\d+)?\s?(?:in|inch|inches|cm|mm|px)?|"
+    r"\d+(?:\.\d+)?\s?(?:s|sec|secs|seconds|min|mins|minutes))\b",
+    re.IGNORECASE,
+)
+_VAGUE_LEAD_LABEL_RX = re.compile(r"^\s*([a-z][a-z\- ]{2,20})\s*(?::|means?\b)", re.IGNORECASE)
+
+
+def _extract_vague_term_for_item(
+    item: BriefItem,
+    linked_questions: list[QuestionItem],
+) -> tuple[str, bool]:
+    vague = find_vague_terms(item.quote or "")
+    if vague:
+        return vague[0]["term"], bool(vague[0]["is_timeline"])
+    if len(linked_questions) == 1:
+        quoted = re.search(r"[\"“”']([^\"“”']+)[\"“”']", linked_questions[0].text)
+        if quoted:
+            q_term = quoted.group(1).strip()
+            q_vague = find_vague_terms(q_term)
+            if q_vague:
+                return q_vague[0]["term"], bool(q_vague[0]["is_timeline"])
+            return q_term, False
+    return "", False
+
+
 def extract_reply_updates_with_rules(
     open_items: list[BriefItem],
     sentences: list[ReplySentence],
     questions: list[QuestionItem] | None = None,
 ) -> list[dict[str, Any]]:
-    """Deterministically propose updates to open items from reply sentences."""
-    sentence_texts = [s.text for s in sentences]
+    """Deterministically propose updates to open items (or explicitly revised confirmed items) from reply sentences."""
+    sentence_texts = [s.text for s in sentences if not _INJECTION_LINE_RX.search(s.text)]
     proposals: list[dict[str, Any]] = []
+    claimed_sentences: set[str] = set()
 
     for item in open_items:
-        if item.label == "Confirmed":
+        is_confirmed_item = item.label == "Confirmed"
+        candidate_sentences = (
+            [s for s in sentence_texts if REVISION_CUE_RX.search(s)]
+            if is_confirmed_item
+            else sentence_texts
+        )
+        if not candidate_sentences:
             continue
 
-        matched_sentence: str | None = None
-        proposed_label = "Confirmed"
+        linked_questions = [
+            question
+            for question in questions or []
+            if question.status == "open" and question.linked_item_id == item.id
+        ]
         cat_lower = item.category.lower()
+        scored_candidates: list[tuple[int, int, str, str]] = []
 
-        if cat_lower in {"date", "deadline"}:
-            for s in sentence_texts:
+        def add_candidate(score: int, label: str, sent: str, idx: int) -> None:
+            bonus = 0
+            if any(_question_is_addressed(q, sent) for q in linked_questions):
+                bonus += 25
+            if sent not in claimed_sentences:
+                bonus += 5
+            scored_candidates.append((score + bonus, -idx, label, sent))
+
+        if cat_lower in {"date", "deadline", "timeline"} or "deadline" in item.detail_keys:
+            for idx, s in enumerate(candidate_sentences):
                 if HARD_DATE_RX.search(s):
-                    matched_sentence = s
-                    break
-            if not matched_sentence:
-                for s in sentence_texts:
-                    if find_relative_dates(s) or any(t["is_timeline"] for t in find_vague_terms(s)):
-                        matched_sentence = s
-                        proposed_label = "Unclear"
-                        break
+                    is_hist_sent = bool(_HISTORICAL_EVENT_RX.search(s))
+                    if is_hist_sent and item.temporal_role != "historical":
+                        add_candidate(10, "Confirmed", s, idx)
+                    elif infer_temporal_role(s, s) == "commitment":
+                        add_candidate(25, "Confirmed", s, idx)
+                    else:
+                        add_candidate(20, "Confirmed", s, idx)
+                elif find_relative_dates(s) or any(t["is_timeline"] for t in find_vague_terms(s)):
+                    add_candidate(10, "Unclear", s, idx)
 
-        elif cat_lower in {"budget", "budget covers"}:
-            for s in sentence_texts:
-                if _budget_answer_has_amount(s) or re.search(r"\b(?:includ\w*|cover\w*|separate\w*|fees?|plans?)\b", s, re.I):
-                    matched_sentence = s
-                    if find_vague_terms(s):
-                        proposed_label = "Unclear"
-                    break
+        elif cat_lower in {"budget", "budget covers"} or "budget" in item.detail_keys:
+            for idx, s in enumerate(candidate_sentences):
+                if _budget_answer_has_amount(s):
+                    lbl = "Unclear" if find_vague_terms(s) else "Confirmed"
+                    add_candidate(20 if lbl == "Confirmed" else 15, lbl, s, idx)
+                elif re.search(r"\b(?:includ\w*|cover\w*|separate\w*|fees?|plans?)\b", s, re.I):
+                    lbl = "Unclear" if find_vague_terms(s) else "Confirmed"
+                    add_candidate(10, lbl, s, idx)
 
-        elif cat_lower in {"scope", "page", "pages"}:
-            for s in sentence_texts:
+        elif cat_lower in {"scope", "page", "pages"} or "pages" in item.detail_keys:
+            for idx, s in enumerate(candidate_sentences):
                 if _has_page_answer(s):
-                    matched_sentence = s
-                    break
+                    add_candidate(20, "Confirmed", s, idx)
 
-        elif cat_lower in {"content", "client provides", "content owner"}:
-            for s in sentence_texts:
+        elif cat_lower in {"content", "client provides", "content owner"} or "content_owner" in item.detail_keys:
+            for idx, s in enumerate(candidate_sentences):
                 if _CLIENT_PROVIDES_RX.search(s) and _CONTENT_MATERIAL_RX.search(s):
-                    matched_sentence = s
-                    break
-                if _CONTENT_PROVIDER_ROLE_RX.fullmatch(
-                    s.strip(" \t.,;:!?-\"'")
+                    add_candidate(20, "Confirmed", s, idx)
+                elif _CONTENT_PROVIDER_ROLE_RX.fullmatch(s.strip(" \t.,;:!?-\"'")):
+                    add_candidate(10, "Unclear", s, idx)
+
+        elif cat_lower in {"platform", "tooling"} or "platform" in item.detail_keys:
+            for idx, s in enumerate(candidate_sentences):
+                if _PLATFORM_NAME_RX.search(s) and (
+                    _PLATFORM_CHOICE_RX.search(s)
+                    or _PLATFORM_NAME_RX.fullmatch(s.strip(" \t.,!?;:"))
                 ):
-                    matched_sentence = s
-                    proposed_label = "Unclear"
-                    break
+                    add_candidate(25, "Confirmed", s, idx)
+                elif _PLATFORM_RX.search(s) or re.search(r"\b(?:recharge|skio|stripe|plugin|tool)\b", s, re.I):
+                    add_candidate(12, "Confirmed", s, idx)
 
-        elif cat_lower in {"platform", "tooling"}:
-            for s in sentence_texts:
-                if _PLATFORM_RX.search(s) or re.search(r"\b(?:recharge|skio|stripe|plugin|tool)\b", s, re.I):
-                    matched_sentence = s
-                    break
-
-        elif cat_lower == "definition of done":
-            for s in sentence_texts:
+        elif cat_lower == "definition of done" or "definition_of_done" in item.detail_keys:
+            for idx, s in enumerate(candidate_sentences):
                 if _DONE_RX.search(s) or re.search(
                     r"\b(?:approves?|approval|approved|sign[- ]?off|acceptance|ready when|done when)\b",
                     s,
                     re.I,
                 ):
-                    matched_sentence = s
-                    break
-                if _APPROVER_ROLE_LIST_RX.fullmatch(
-                    s.strip(" \t.,;:!?-\"'")
-                ):
-                    matched_sentence = s
-                    proposed_label = "Unclear"
-                    break
+                    add_candidate(20, "Confirmed", s, idx)
+                elif _APPROVER_ROLE_LIST_RX.fullmatch(s.strip(" \t.,;:!?-\"'")):
+                    add_candidate(10, "Unclear", s, idx)
 
-        elif cat_lower == "feature":
-            for s in sentence_texts:
+        elif cat_lower == "feature" or "features" in item.detail_keys:
+            for idx, s in enumerate(candidate_sentences):
                 if _FEATURE_RX.search(s):
-                    matched_sentence = s
-                    break
+                    add_candidate(20, "Confirmed", s, idx)
+
+        elif cat_lower in {"audience", "target audience"} or "audience" in item.detail_keys:
+            for idx, s in enumerate(candidate_sentences):
+                ans = _AUDIENCE_ANSWER_RX.search(s)
+                if ans:
+                    ans_text = next((g for g in ans.groups() if g is not None), "").strip()
+                    if ans_text and _AUDIENCE_GROUP_RX.search(ans_text) and not _UNCERTAIN_AUDIENCE_RX.search(ans_text):
+                        preceding = s[: ans.start()]
+                        hedged = bool(re.search(r"\b(?:maybe|perhaps|might|not\s+sure)\b[^.!?;]*$", preceding, re.I))
+                        add_candidate(12 if hedged else 22, "Unclear" if hedged else "Confirmed", s, idx)
+                elif _AUDIENCE_GROUP_RX.search(s) and HEDGE_UNCERTAINTY_RX.search(s):
+                    add_candidate(10, "Unclear", s, idx)
+
+        elif cat_lower in {"format", "dimensions", "duration"} or any(
+            k in item.detail_keys for k in ("dimensions_format", "duration_format", "deliverables_format")
+        ):
+            for idx, s in enumerate(candidate_sentences):
+                if _FORMAT_SPEC_RX.search(s):
+                    add_candidate(20, "Confirmed", s, idx)
 
         elif cat_lower == "vague term":
-            vague = find_vague_terms(item.quote or "")
-            term = vague[0]["term"] if vague else ""
-            is_time = bool(vague and vague[0]["is_timeline"])
-            for s in sentence_texts:
+            term, is_time = _extract_vague_term_for_item(item, linked_questions)
+            term_lower = term.lower()
+            for idx, s in enumerate(candidate_sentences):
                 if is_time and HARD_DATE_RX.search(s):
-                    matched_sentence = s
-                    break
-                if not is_time and _SPEED_METRIC_RX.search(s):
-                    matched_sentence = s
-                    break
-                if term and re.search(rf"\b{re.escape(term)}\b", s, re.I):
-                    matched_sentence = s
-                    break
-                if re.search(r"\b(?:means?|such as|for example|e\.g\.|benchmark|reference)\b", s, re.I):
-                    matched_sentence = s
-                    break
+                    add_candidate(20, "Confirmed", s, idx)
+                elif term and re.search(rf"\b{re.escape(term)}\b", s, re.I):
+                    add_candidate(25, "Confirmed", s, idx)
+                elif not is_time and _SPEED_METRIC_RX.search(s) and (
+                    term_lower in _FAST_VAGUE_TERMS or not term_lower
+                ):
+                    add_candidate(20, "Confirmed", s, idx)
+                elif re.search(r"\b(?:means?|such as|for example|e\.g\.|benchmark|reference)\b", s, re.I):
+                    lead_match = _VAGUE_LEAD_LABEL_RX.match(s)
+                    if lead_match and term_lower and lead_match.group(1).strip().lower() != term_lower:
+                        continue
+                    add_candidate(10, "Confirmed", s, idx)
 
-        if matched_sentence:
-            linked_questions = [
-                question
-                for question in questions or []
-                if question.status == "open" and question.linked_item_id == item.id
-            ]
-            if (
-                cat_lower in {"platform", "tooling"}
-                and len(linked_questions) == 1
-                and re.search(r"\bwho\s+pays?\b", linked_questions[0].text, re.I)
-                and not _PAYER_SIGNAL_RX.search(matched_sentence)
-            ):
-                proposed_label = "Unclear"
-            source_question_id = None
-            if len(linked_questions) == 1 and _question_is_addressed(
-                linked_questions[0], matched_sentence
-            ):
-                source_question_id = linked_questions[0].id
-            proposals.append(
-                {
-                    "item_id": item.id,
-                    "proposed_label": proposed_label,
-                    "proposed_text": matched_sentence,
-                    "reply_quote": matched_sentence,
-                    "source_question_id": source_question_id,
-                    "reason": (
-                        "Client reply directly addresses this linked question."
-                        if source_question_id
-                        else "The reply matched this item, but did not clearly answer one linked question."
-                    ),
-                }
-            )
+        if not scored_candidates:
+            continue
+
+        scored_candidates.sort(reverse=True)
+        _, _, proposed_label, matched_sentence = scored_candidates[0]
+        claimed_sentences.add(matched_sentence)
+
+        if HEDGE_UNCERTAINTY_RX.search(matched_sentence):
+            proposed_label = "Unclear"
+        if (
+            cat_lower in {"platform", "tooling"}
+            and len(linked_questions) == 1
+            and re.search(r"\bwho\s+pays?\b", linked_questions[0].text, re.I)
+            and not _PAYER_SIGNAL_RX.search(matched_sentence)
+        ):
+            proposed_label = "Unclear"
+        source_question_id = None
+        if len(linked_questions) == 1 and _question_is_addressed(
+            linked_questions[0], matched_sentence
+        ):
+            source_question_id = linked_questions[0].id
+        proposals.append(
+            {
+                "item_id": item.id,
+                "proposed_label": proposed_label,
+                "proposed_text": matched_sentence,
+                "reply_quote": matched_sentence,
+                "source_question_id": source_question_id,
+                "reason": (
+                    "Client reply revises a previously stated detail."
+                    if is_confirmed_item
+                    else "Client reply directly addresses this linked question."
+                    if source_question_id
+                    else "The reply matched this item, but did not clearly answer one linked question."
+                ),
+            }
+        )
 
     return proposals

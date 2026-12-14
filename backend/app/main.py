@@ -131,13 +131,34 @@ app.add_middleware(
 
 
 def get_active_llm_client() -> BaseLLMClient:
-    return get_llm_client()
+    try:
+        return get_llm_client()
+    except RuntimeError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail=str(exc),
+        ) from exc
 
 
 @app.get("/api/health", response_model=HealthResponse)
-def health_check(llm_client: BaseLLMClient = Depends(get_active_llm_client)) -> HealthResponse:
+def health_check() -> HealthResponse:
     """Return service health and active model configuration."""
     api_key_set = bool(os.getenv("LLM_API_KEY", "").strip())
+    override = app.dependency_overrides.get(get_active_llm_client)
+    try:
+        llm_client = override() if override else get_llm_client()
+    except RuntimeError:
+        return HealthResponse(
+            status="ok",
+            mock_llm=is_mock_mode(),
+            provider=os.getenv("LLM_PROVIDER", "openai_compatible").strip().lower(),
+            extractor_model=os.getenv("EXTRACTOR_MODEL", ""),
+            checker_model=os.getenv("CHECKER_MODEL", ""),
+            max_retry_rounds=min(2, int(os.getenv("MAX_RETRY_ROUNDS", "2"))),
+            fallback_available=True,
+            fallback_mode="rules_fallback",
+            llm_configured=False,
+        )
     return HealthResponse(
         status="ok",
         mock_llm=llm_client.provider_name == "mock",

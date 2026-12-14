@@ -1,18 +1,30 @@
 import React, { useState } from 'react';
-import { CheckCircle2, ChevronDown, ChevronUp, RotateCw, ShieldAlert, ShieldCheck } from 'lucide-react';
-import type { BriefMetrics, ExtractorMode, VerificationSummary } from '../types/brief';
+import {
+  AlertTriangle,
+  CheckCircle2,
+  ChevronDown,
+  ChevronUp,
+  RotateCw,
+  ShieldAlert,
+  ShieldCheck,
+} from 'lucide-react';
+import type {
+  BackendAnalyzeMeta,
+  BriefMetrics,
+  ExtractorMode,
+  VerificationSummary,
+} from '../types/brief';
 
 interface TrustBarProps {
   verification: VerificationSummary;
   metrics: BriefMetrics;
   extractorMode: ExtractorMode;
-  /**
-   * Number of accepted reply changes that are not reflected in the backend metrics. When
-   * positive, the gauges are labelled as the original analysis rather than current state.
-   */
-  staleAcceptedCount?: number;
+  meta?: BackendAnalyzeMeta;
+  contradictionsCount?: number;
   onFocusItem: (itemId: string) => void;
   onReplayCatch: () => void;
+  onRetryBackend?: () => void;
+  onJumpToContradictions?: () => void;
 }
 
 interface CircularGaugeProps {
@@ -96,9 +108,12 @@ export const TrustBar: React.FC<TrustBarProps> = ({
   verification,
   metrics,
   extractorMode,
-  staleAcceptedCount = 0,
+  meta,
+  contradictionsCount = 0,
   onFocusItem,
   onReplayCatch,
+  onRetryBackend,
+  onJumpToContradictions,
 }) => {
   const [expanded, setExpanded] = useState(false);
   const { totalQuotesChecked, verifiedQuotesCount, hallucinationsCaught, caughtItems } =
@@ -109,19 +124,24 @@ export const TrustBar: React.FC<TrustBarProps> = ({
   const readinessTone: 'sage' | 'amber' | 'rose' =
     metrics.readinessScore >= 75 ? 'sage' : metrics.readinessScore >= 40 ? 'amber' : 'rose';
 
-  // The data source must never be ambiguous: API results and offline/demo results look the same.
+  const isLiveAI = extractorMode === 'backend-llm';
   const modeLabel =
-    extractorMode === 'backend-api'
-      ? 'FastAPI Verified'
-      : extractorMode === 'mock-sample'
-      ? 'Demo Sample Data'
-      : 'Offline Heuristic';
-  const modeTitle =
-    extractorMode === 'backend-api'
-      ? 'Verified by the BriefReady API (/api/analyze).'
-      : extractorMode === 'mock-sample'
-      ? 'Built-in demo sample, verified locally with the deterministic verifier.'
-      : 'Local heuristic extractor, verified locally. The BriefReady API was not used.';
+    extractorMode === 'backend-llm'
+      ? `AI + Quote Verified${meta?.extractor_model ? ` · ${meta.extractor_model}` : ''}`
+      : extractorMode === 'backend-rules-fallback'
+      ? 'Rules Fallback (Not AI)'
+      : extractorMode === 'backend-mock'
+      ? 'Backend Mock Mode (Not Live AI)'
+      : 'Offline Preview (Not AI-Verified)';
+
+  const fallbackWarningText =
+    extractorMode === 'backend-rules-fallback'
+      ? `LLM unavailable (${meta?.fallback_reason || 'upstream error'}). Showing deterministic rules extraction only — not AI-verified.`
+      : extractorMode === 'backend-mock'
+      ? 'Server is running with MOCK_LLM=true (deterministic offline rules, not a live AI model).'
+      : extractorMode === 'offline-fallback'
+      ? 'Backend was unreachable — showing local regex preview only, not AI-verified.'
+      : null;
 
   return (
     <section
@@ -141,12 +161,20 @@ export const TrustBar: React.FC<TrustBarProps> = ({
             <span
               className="inline-flex items-center justify-center w-6 h-6 rounded-full border shrink-0"
               style={{
-                backgroundColor: 'rgba(94, 208, 158, 0.16)',
-                borderColor: 'rgba(94, 208, 158, 0.45)',
-                color: '#5ED09E',
+                backgroundColor: isLiveAI
+                  ? 'rgba(94, 208, 158, 0.16)'
+                  : 'rgba(240, 182, 84, 0.18)',
+                borderColor: isLiveAI
+                  ? 'rgba(94, 208, 158, 0.45)'
+                  : 'rgba(240, 182, 84, 0.5)',
+                color: isLiveAI ? '#5ED09E' : '#F0B654',
               }}
             >
-              <CheckCircle2 className="w-3.5 h-3.5" aria-hidden />
+              {isLiveAI ? (
+                <CheckCircle2 className="w-3.5 h-3.5" aria-hidden />
+              ) : (
+                <AlertTriangle className="w-3.5 h-3.5" aria-hidden />
+              )}
             </span>
 
             <p className="text-xs sm:text-sm font-semibold tracking-tight">
@@ -168,61 +196,86 @@ export const TrustBar: React.FC<TrustBarProps> = ({
             </p>
 
             <span
-              title={modeTitle}
-              className="inline-flex items-center gap-1 text-[10px] font-semibold uppercase tracking-wider px-2 py-0.5 rounded-full border"
+              className="inline-flex items-center gap-1 text-[10px] font-semibold uppercase tracking-wider px-2 py-0.5 rounded-full border max-w-full truncate"
               style={{
-                backgroundColor: 'var(--bg-evidence-elevated)',
-                borderColor: 'rgba(255,255,255,0.16)',
-                color: 'var(--ink-on-evidence-muted)',
+                backgroundColor: isLiveAI
+                  ? 'var(--bg-evidence-elevated)'
+                  : 'rgba(240, 182, 84, 0.16)',
+                borderColor: isLiveAI
+                  ? 'rgba(255,255,255,0.16)'
+                  : 'rgba(240, 182, 84, 0.45)',
+                color: isLiveAI ? 'var(--ink-on-evidence-muted)' : '#F8D488',
               }}
+              title={modeLabel}
             >
-              <ShieldCheck className="w-3 h-3" aria-hidden />
-              {modeLabel}
+              <ShieldCheck className="w-3 h-3 shrink-0" aria-hidden />
+              <span className="truncate">{modeLabel}</span>
             </span>
           </div>
 
-          {hallucinationsCaught > 0 && (
+          {(hallucinationsCaught > 0 || contradictionsCount > 0) && (
             <div className="flex flex-wrap items-center gap-2">
-              <button
-                type="button"
-                onClick={onReplayCatch}
-                className="inline-flex items-center gap-1 text-[11px] font-semibold px-2.5 py-1 rounded-lg border cursor-pointer transition-colors"
-                style={{
-                  backgroundColor: 'var(--bg-evidence-elevated)',
-                  borderColor: 'rgba(255,255,255,0.18)',
-                  color: 'var(--ink-on-evidence-muted)',
-                }}
-                title="Replay the deterministic hallucination-catch animation"
-              >
-                <RotateCw className="w-3 h-3" aria-hidden />
-                Replay catch
-              </button>
+              {contradictionsCount > 0 && onJumpToContradictions && (
+                <button
+                  type="button"
+                  onClick={onJumpToContradictions}
+                  className="inline-flex items-center gap-1 text-[11px] font-semibold px-2.5 py-1 rounded-lg border cursor-pointer"
+                  style={{
+                    backgroundColor: 'rgba(240, 182, 84, 0.22)',
+                    borderColor: 'rgba(240, 182, 84, 0.55)',
+                    color: '#F8D488',
+                  }}
+                >
+                  <AlertTriangle className="w-3 h-3" aria-hidden />
+                  {contradictionsCount}{' '}
+                  {contradictionsCount === 1 ? 'contradiction' : 'contradictions'} found
+                </button>
+              )}
 
-              <button
-                type="button"
-                onClick={() => setExpanded((prev) => !prev)}
-                aria-expanded={expanded}
-                className="inline-flex items-center gap-1 text-[11px] font-semibold px-2.5 py-1 rounded-lg border cursor-pointer"
-                style={{
-                  backgroundColor: 'rgba(168, 40, 59, 0.35)',
-                  borderColor: 'rgba(240, 128, 144, 0.5)',
-                  color: '#FAF7F2',
-                }}
-              >
-                <ShieldAlert className="w-3 h-3" aria-hidden />
-                <span>Catch log ({hallucinationsCaught})</span>
-                {expanded ? (
-                  <ChevronUp className="w-3 h-3" aria-hidden />
-                ) : (
-                  <ChevronDown className="w-3 h-3" aria-hidden />
-                )}
-              </button>
+              {hallucinationsCaught > 0 && (
+                <>
+                  <button
+                    type="button"
+                    onClick={onReplayCatch}
+                    className="inline-flex items-center gap-1 text-[11px] font-semibold px-2.5 py-1 rounded-lg border cursor-pointer transition-colors"
+                    style={{
+                      backgroundColor: 'var(--bg-evidence-elevated)',
+                      borderColor: 'rgba(255,255,255,0.18)',
+                      color: 'var(--ink-on-evidence-muted)',
+                    }}
+                    title="Replay the deterministic hallucination-catch animation"
+                  >
+                    <RotateCw className="w-3 h-3" aria-hidden />
+                    Replay catch
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => setExpanded((prev) => !prev)}
+                    aria-expanded={expanded}
+                    className="inline-flex items-center gap-1 text-[11px] font-semibold px-2.5 py-1 rounded-lg border cursor-pointer"
+                    style={{
+                      backgroundColor: 'rgba(168, 40, 59, 0.35)',
+                      borderColor: 'rgba(240, 128, 144, 0.5)',
+                      color: '#FAF7F2',
+                    }}
+                  >
+                    <ShieldAlert className="w-3 h-3" aria-hidden />
+                    <span>Catch log ({hallucinationsCaught})</span>
+                    {expanded ? (
+                      <ChevronUp className="w-3 h-3" aria-hidden />
+                    ) : (
+                      <ChevronDown className="w-3 h-3" aria-hidden />
+                    )}
+                  </button>
+                </>
+              )}
             </div>
           )}
         </div>
 
         {/* Right: Circular Confidence & Readiness Gauges */}
-        <div className="flex items-center gap-2.5 shrink-0">
+        <div className="flex flex-wrap items-center gap-2.5 shrink-0">
           <CircularGauge
             label="Confidence"
             value={metrics.confidenceScore}
@@ -238,19 +291,35 @@ export const TrustBar: React.FC<TrustBarProps> = ({
         </div>
       </div>
 
-      {staleAcceptedCount > 0 && (
+      {fallbackWarningText && (
         <div
-          className="px-4 py-2 border-t text-[11px] leading-relaxed"
+          role="status"
+          className="px-4 py-2 border-t flex flex-wrap items-center justify-between gap-2 text-xs"
           style={{
-            backgroundColor: 'var(--bg-evidence-elevated)',
-            borderColor: 'rgba(255,255,255,0.12)',
-            color: 'var(--ink-on-evidence-muted)',
+            backgroundColor: 'rgba(240, 182, 84, 0.14)',
+            borderColor: 'rgba(240, 182, 84, 0.35)',
+            color: '#F8D488',
           }}
         >
-          <strong style={{ color: '#F0B654' }}>Original analysis metrics.</strong>{' '}
-          {staleAcceptedCount} accepted reply{' '}
-          {staleAcceptedCount === 1 ? 'change is' : 'changes are'} not reflected in these
-          numbers. Re-analyse to recalculate confidence and readiness.
+          <span className="flex items-center gap-1.5 min-w-0">
+            <AlertTriangle className="w-3.5 h-3.5 shrink-0" aria-hidden />
+            <span>{fallbackWarningText}</span>
+          </span>
+          {onRetryBackend && (extractorMode === 'backend-rules-fallback' || extractorMode === 'offline-fallback') && (
+            <button
+              type="button"
+              onClick={onRetryBackend}
+              className="inline-flex items-center gap-1 text-[11px] font-semibold px-2.5 py-1 rounded-md border cursor-pointer shrink-0"
+              style={{
+                backgroundColor: 'var(--bg-evidence)',
+                borderColor: 'rgba(240, 182, 84, 0.5)',
+                color: '#FAF7F2',
+              }}
+            >
+              <RotateCw className="w-3 h-3" aria-hidden />
+              Retry backend
+            </button>
+          )}
         </div>
       )}
 

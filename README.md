@@ -1,6 +1,6 @@
 # BriefReady
 
-**BriefReady** turns vague, unstructured client requests into honest, editable project briefs proven by exact verbatim quotes from the client's message.
+**BriefReady** turns messy, unstructured client messages into honest, editable project briefs where every confirmed claim is proven by an exact verbatim quote—and unstated fields stay locked to **To be confirmed**.
 
 > **Core Principle:** *"LLMs propose, deterministic code decides."*  
 > Nothing is ever assumed or marked `Confirmed` without deterministic verification or explicit user acceptance.
@@ -10,179 +10,159 @@
 ## Repository Structure
 
 ```text
-BriefReady/
-├── .github/
-│   └── workflows/
-│       └── backend-ci.yml      # Runs pytest on PRs targeting main/master
-├── Round1/
-│   ├── index.html              # Official static frontend
-│   ├── questionUtils.js        # Deterministic question selection & message building
-│   └── shareLinks.js           # WhatsApp, SMS, and Email share-link builders
-└── backend/
-    ├── app/
-    │   ├── main.py             # FastAPI app, CORS, IP rate limiting, API routes
-    │   ├── schemas.py          # Strict Pydantic v2 request/response & internal models
-    │   ├── sanitiser.py        # 8,000-char limit, control-char stripping, untrusted-data wrapper
-    │   ├── llm_client.py       # Provider-agnostic LLM wrapper (NIM/OpenAI-compatible & Gemini, retries)
-    │   ├── rules_extractor.py  # Deterministic regex/rules extractor & fallback engine
-    │   ├── validators.py       # Fuzzy+exact quote/offset check, number/date & vague-term guardrails
-    │   ├── state_machine.py    # Bounded orchestrator (max 2 retries, rules fallback, loop break)
-    │   ├── gap_finder.py       # Project-type-aware gap checker, contradictions, confidence/readiness
-    │   ├── renderer.py         # "To be confirmed" brief builder, checklist, guidance, Must/Nice questions
-    │   ├── composer.py         # WhatsApp, SMS, and Email message composer (Confirmed-only recap)
-    │   └── reply_merger.py     # Sentence-level verification for follow-up client replies
-    ├── data/
-    │   ├── gap_taxonomy.json   # Fixed 7-category website completeness checklist
-    │   └── vague_terms.json    # Subjective, timeline, Hinglish, and relative-date terms
-    ├── tests/
-    │   ├── eval_dataset.json   # 18 test cases (happy path, vague, contradictions, injections)
-    │   ├── test_validators.py  # Unit & API integration tests
-    │   ├── test_part_a.py      # Part A reliability, fuzzy match, rules, composer & guidance tests
-    │   ├── test_benchmark.py   # Simulated pipeline vs. naive single-call baseline (offline mock)
-    │   └── live_benchmark.py   # Live-provider benchmark (skipped unless MOCK_LLM=false + LLM_API_KEY)
-    ├── .env.example
-    └── requirements.txt
+BriefReady-master/
+├── frontend/                   # Official React 19 + TypeScript + Vite web app
+│   ├── src/
+│   │   ├── api/briefApi.ts     # FastAPI client (55s timeout, same-origin /api, explicit ApiError)
+│   │   ├── engine/             # Quote offset verifier & explicit offline preview fallback
+│   │   ├── components/         # SourcePane, TrustBar, DraftBriefTab, ClientQuestionsTab, DeliverablesTab, ReplyMergerModal
+│   │   └── utils/              # Safe localStorage draft persistence, cross-tab sync & WhatsApp/Email composer
+│   └── vercel.json             # Production /api/* rewrite + SPA fallback when Root Directory = frontend
+├── backend/                    # FastAPI verification pipeline
+│   ├── app/
+│   │   ├── main.py             # API routes (/api/health, /api/analyze, /api/merge-reply), CORS, IP rate limiter
+│   │   ├── schemas.py          # Strict Pydantic v2 schemas (incl. UnansweredQuestion & ReplyConflict)
+│   │   ├── sanitiser.py        # 8,000-char limit, control-char stripping, <client_request_data> wrapper
+│   │   ├── llm_client.py       # OpenAI-compatible (Groq/NIM), Gemini, and offline MockLLMClient
+│   │   ├── rules_extractor.py  # Deterministic regex/rules extractor & multi-question reply parser
+│   │   ├── validators.py       # Verbatim quote/offset check, number/date & vague-term guardrails
+│   │   ├── state_machine.py    # Bounded orchestrator (max 2 retries, loop-break hash, 40s budget)
+│   │   ├── gap_finder.py       # Project-type taxonomy gap checker, scope/timeline contradictions, readiness/confidence
+│   │   ├── renderer.py         # Brief fields, checklist, guidance, Must/Nice & contradiction questions
+│   │   └── reply_merger.py     # 4-way reply classification & quote-verified update proposals
+│   ├── scripts/run_evaluation.py # 7-metric request+reply harness (--offline deterministic vs. live LLM)
+│   ├── tests/                  # Pytest suite + eval_dataset.json (18) + eval_holdout.json (16 requests, 20 reply checks)
+│   ├── .env.example
+│   └── requirements.txt
+├── scripts/smoke_test.py       # Live endpoint smoke check
+├── EVALUATION_RESULTS.md       # 7-metric offline deterministic harness results & live Groq command
+├── DEMO.md                     # 60-second judge demo script & Q&A
+└── vercel.json                 # Root Vercel config building frontend/dist + /api/* rewrite + SPA fallback
 ```
 
----
-
-## How the Verification Pipeline Works
-
-1. **Input Sanitisation (`app/sanitiser.py`)**
-   - Enforces a strict `8,000`-character limit and rejects empty payloads.
-   - Strips ASCII control characters and invisible/bidi Unicode characters.
-   - Escapes inner delimiter breakouts and wraps untrusted text inside `<client_request_data>...</client_request_data>` with a fixed system prompt treating the contents strictly as data.
-
-2. **Proposal Extraction (`app/llm_client.py`)**
-   - Extracts candidate claims labeled `Confirmed`, `Unclear`, or `Missing` (`quote: null` for `Missing`).
-   - Supports offline deterministic `MOCK_LLM=true` mode as well as `openai_compatible` and `gemini` providers.
-
-3. **Deterministic Validation & Temp-0 Claim Checking (`app/validators.py`)**
-   - Verifies exact verbatim substring presence (`quote in clean_text`) and computes `(start_offset, end_offset)` in Python (`QUOTE_NOT_FOUND` on failure).
-   - Verifies all numbers, currency units, and dates/months in the claim appear in the quote (`NUMBER_MISMATCH`).
-   - Forces any quote containing vague/subjective terms (`vague_terms.json`) or unresolved relative dates (e.g., `"next Tuesday"`) to `Unclear` (`VAGUE_TERM_CONFIRMED`).
-   - Routes `Confirmed` items that pass regex checks to a narrow `temperature=0` `YES/NO` Claim Checker (`CLAIM_NOT_SUPPORTED` on `NO`).
-
-4. **Bounded State Machine (`app/state_machine.py`)**
-   - **Hard cap:** Maximum `2` retry rounds, plus per-request token (`MAX_TOKENS_PER_REQUEST`) and time (`MAX_TIME_SECONDS`) budgets.
-   - **Failed-items-only retries:** Only failed items and their error codes are sent back to the extractor—never the full payload.
-   - **No-progress detection:** Computes a deterministic SHA-256 hash of `(item_id, error_code)` pairs; if the hash repeats, the loop breaks immediately.
-   - **Safe degradation:** Never upgrades a retried item to `Confirmed`. Unresolved items go to `rejected_claims` (or `Unclear` when only `VAGUE_TERM_CONFIRMED` applies with a valid quote).
-
-5. **Gap Analysis, Contradictions & Rendering (`app/gap_finder.py`, `app/renderer.py`)**
-   - Emits `Missing` items for unmentioned categories in `data/gap_taxonomy.json` (`pages`, `features`, `content_owner`, `deadline`, `budget`, `definition_of_done`, `platform`).
-   - Flags deterministic contradictions (e.g., `"simple"` / `"1-page"` scope paired with `>= 5` features and/or tight deadlines, or conflicting budgets, deadlines, or platforms).
-   - Computes deterministic metrics:
-     - `confidence_score = round((verified_quotes / total_proposed_quotes) * 100, 1)`
-     - `readiness_score = round((confirmed_items / total_items) * 100)`
-   - Defaults every unconfirmed brief field to `"To be confirmed"` and ranks clarification questions (`must` before `nice`).
-
-6. **Follow-Up Reply Merging (`app/reply_merger.py`)**
-   - Splits client replies into exact character-offset sentences, verifies proposed updates verbatim against those sentences, keeps vague replies as `Unclear`, and returns `proposed_updates` without mutating existing `items` until the user explicitly accepts.
+*(Note: `Round1/` remains in the repository as an archival prototype; `frontend/` is the official Round 3 application.)*
 
 ---
 
-## API Endpoints
+## Round 3 Final Improvements (And Where to See Each One)
 
-| Method | Path | Description |
-| --- | --- | --- |
-| `GET` | `/api/health` | Service health and active extractor/checker model configuration |
-| `POST` | `/api/analyze` | Runs the full verification pipeline on `{"text": "..."}` |
-| `POST` | `/api/merge-reply` | Verifies `{"items": [...], "reply": "..."}` against exact reply sentences |
-
-Both `POST` endpoints enforce in-memory per-IP rate limiting (`429 Too Many Requests` when exceeded) and emit privacy-safe structured JSON logs (latencies, token usage, retry rounds, and error codes—never raw client text or quotes).
+1. **4-Way Client-Reply Analysis & Persistent Change History ([`ReplyMergerModal.tsx`](frontend/src/components/ReplyMergerModal.tsx), [`backend/app/reply_merger.py`](backend/app/reply_merger.py), [`backend/app/rules_extractor.py`](backend/app/rules_extractor.py)):**
+   - Click **Merge reply** in the bottom bar (or **Merge client reply** in **Client Questions**).
+   - Classifies every follow-up reply into four explicit buckets with summary counts:
+     - **Confirmed Answers** (verified against the reply with verbatim `reply_quote` and `Verified` badge),
+     - **Partial Answers — Still Unclear** (relative dates or hedged answers capped at `Partial (Unclear)`),
+     - **Unanswered Questions** (remaining open `Must ask` / `Nice` questions not yet addressed),
+     - **Conflicting Information** (compares `Existing Confirmed` value/quote vs. `New Reply Quote`, explains the clash, and labels explicit revisions vs. silent contradictions against confirmed items).
+   - Blocks unverified/prompt-injection claims (`rejected_updates`), provides per-item **Accept** / **Reject** (plus **Accept all confirmed**), prevents duplicate log entries, and records every accepted update in persistent **Change History** across Draft Brief, Deliverables, Client Questions, and Readiness score.
+2. **Scope/Timeline Contradictions & Auto-Generated `Client Questions` ([`backend/app/gap_finder.py`](backend/app/gap_finder.py), [`backend/app/renderer.py`](backend/app/renderer.py), [`DraftBriefTab.tsx`](frontend/src/components/DraftBriefTab.tsx), [`ClientQuestionsTab.tsx`](frontend/src/components/ClientQuestionsTab.tsx)):**
+   - Click the **Contradictory Request** 1-click sample on the landing screen.
+   - Detects `timeline_vs_scope` (even without `"simple"` wording, e.g., multi-page/multi-feature builds `"by Friday"`), `scope_complexity_mismatch`, `budget_vs_scope`, `platform_conflict`, and `date_conflict`—while avoiding false alarms on historical platforms (`"ran our last site on Wix"`), migrations, recurring fees, and phased budgets/dates.
+   - Surfaces a **Contradictions Detected** panel with supporting quotes, highlights conflicting brief rows with a **Conflict** badge and inline **Why this conflicts** note, adds a `TrustBar` jump pill, and automatically generates targeted **`Must ask`** clarification questions (`Conflict` badge, `why: "Contradiction detected"`) at the top of **Client Questions**.
+3. **7-Metric Request + Reply Evaluation Harness ([`EVALUATION_RESULTS.md`](EVALUATION_RESULTS.md), [`backend/scripts/run_evaluation.py`](backend/scripts/run_evaluation.py), [`backend/tests/eval_holdout.json`](backend/tests/eval_holdout.json)):**
+   - Evaluates **16 unseen client requests** and **6 `reply_eval` scenarios (20 reply checks)** across 7 core metrics—`Quote Validity (%)`, `Requirement Extraction Accuracy (%)`, `Unsupported Claims / Request`, `Vague-Term Detection Accuracy (%)`, `Missing-Information Recall (%)`, `Reply-Matching Accuracy (%)`, and `Response Latency (median ms)`—plus `Contradiction Detection Accuracy (%)`.
+   - Explicitly separates the **Offline Deterministic Harness (`MOCK_LLM=true`)** (`--offline`, verified at `100.0%` quote validity, `0.0` unsupported claims/request, `100.0%` reply-matching accuracy, and `100.0%` contradiction accuracy) from the **Live LLM Benchmark (`MOCK_LLM=false` with `LLM_API_KEY`)**; no live LLM numbers are published until run with a real API key.
 
 ---
 
-## Local Development & Testing
+## Vercel Public Deployment Settings
 
-### 1. Setup
+Deploy the official Vite frontend on Vercel with these exact copy-paste settings (full guide in [`DEPLOY.md`](DEPLOY.md)):
 
-```bash
+- **Root Directory:** `frontend`
+- **Framework Preset:** `Vite`
+- **Build Command:** `npm run build`
+- **Output Directory:** `dist`
+- **Backend Environment Variables:** `MOCK_LLM=false`, `LLM_PROVIDER=openai_compatible`, `LLM_API_KEY`, `LLM_BASE_URL`, `EXTRACTOR_MODEL`, `CHECKER_MODEL`, `ALLOWED_ORIGINS` (e.g. `https://briefreadydemo.vercel.app`)
+
+In [`frontend/vercel.json`](frontend/vercel.json) (and root [`vercel.json`](vercel.json)), `/api/:path*` is rewritten to `https://briefready-api-one.vercel.app/api/:path*` **before** the `/(.*)` → `/index.html` SPA fallback. Placing `/api/:path*` first ensures API calls proxy to FastAPI instead of returning `index.html`, while `/(.*)` → `/index.html` prevents 404s on browser refreshes, new tabs, or incognito loads.
+
+---
+
+## Clone & Run Locally
+
+### Prerequisites
+- **Python 3.11+**
+- **Node.js 18+** (with `npm`)
+
+### 1. Start the Backend (`backend/`)
+
+**Option A — Offline deterministic mode (no API key required):**
+```powershell
 cd backend
 python -m venv .venv
-```
-
-Activate the virtual environment:
-- **Windows (PowerShell):** `.\.venv\Scripts\Activate.ps1`
-- **macOS / Linux:** `source .venv/bin/activate`
-
-Install dependencies and configure environment variables:
-
-```bash
+.\.venv\Scripts\Activate.ps1        # macOS/Linux: source .venv/bin/activate
 pip install -r requirements.txt
-cp .env.example .env
-```
-
-> Offline mode: the suite needs no API keys when `MOCK_LLM` is unset or `true`
-> (the code default is mock). Note `backend/.env.example` ships with `MOCK_LLM=false`
-> plus placeholder live credentials — set `MOCK_LLM=true` for a key-free offline run.
-> CI (`.github/workflows/backend-ci.yml`) runs the suite with `MOCK_LLM=true`.
-
-### 2. Run the API Server
-
-```bash
-cd backend
+copy .env.example .env              # macOS/Linux: cp .env.example .env (defaults to MOCK_LLM=true)
 uvicorn app.main:app --reload --port 8000
 ```
 
-Interactive API docs are available at `http://localhost:8000/docs`.
+**Option B — Real LLM mode (Groq / NVIDIA NIM / Gemini):**
+1. Edit `backend/.env`:
+   ```env
+   MOCK_LLM=false
+   LLM_PROVIDER=openai_compatible
+   LLM_API_KEY=<your-api-key>
+   LLM_BASE_URL=https://api.groq.com/openai/v1
+   EXTRACTOR_MODEL=openai/gpt-oss-20b
+   CHECKER_MODEL=openai/gpt-oss-20b
+   ALLOWED_ORIGINS=https://briefreadydemo.vercel.app,http://localhost:3000,http://localhost:5173,http://127.0.0.1:5500
+   ```
+2. Start Uvicorn:
+   ```powershell
+   cd backend
+   .\.venv\Scripts\python.exe -m uvicorn app.main:app --reload --port 8000
+   ```
 
-### 3. Run Unit Tests & Benchmark
+### 2. Start the Frontend (`frontend/`)
 
-```bash
+In a second terminal:
+```powershell
+cd frontend
+npm install
+npm run dev
+```
+Open `http://localhost:5173`. It automatically connects to `http://127.0.0.1:8000` in local development (or set `VITE_API_BASE_URL`).
+
+---
+
+## Running Tests, Build & Evaluation
+
+### Backend Tests (`pytest`)
+```powershell
 cd backend
-pytest -v -s
+$env:MOCK_LLM="true"
+.\.venv\Scripts\pytest.exe -v
 ```
 
-In offline `MOCK_LLM=true` / rules mode the whole suite runs without any API key.
-**Every number in this subsection comes from a simulated, deterministic benchmark —
-no live LLM provider is called.** These results show that the verification pipeline
-behaves exactly as designed on the 18-case `tests/eval_dataset.json`; they are *not*
-measured model accuracy or a production performance claim.
-
-Simulated benchmark — `tests/test_benchmark.py` (18 cases, `MockLLMClient` + rules):
-
-- **100.0%** quote validity vs. a **simulated ~88.6%** naive single-call baseline
-- **0.0%** ungrounded `Confirmed` rate (every `Confirmed` item has verified character offsets)
-- **18/18** simulated hallucinations caught and rejected
-- **0** vague terms (`0` vs `22` simulated baseline) and **0** prompt-injection overrides (`0` vs `2` simulated baseline) confirmed
-- Bounded retry loops (`<= 2` rounds, early exit on repeated error-set hash)
-
-> **What the "baseline" is (scope):** the baseline is a *constructed* naive mock —
-> `MockLLMClient(simulate_hallucination=True)` run without the sanitiser, validators,
-> or retries — that deliberately injects hallucinated, vague, and prompt-injection
-> claims. It is a deterministic fixture used to demonstrate that the pipeline catches
-> those injections. It is **not** a measured single-call LLM baseline.
-
-> **What the latency is (scope):** in mock/rules mode the pipeline runs entirely
-> in-process, measuring single-digit to low-tens of milliseconds (~2–4 ms average,
-> ~13–16 ms p95 when measured locally). This is a **local wall-clock timing, not a
-> network or live-LLM measurement**, and it varies by machine and run. It is not a
-> production or provider-latency claim.
-
-#### Live benchmark — requires credentials, not run by default
-
-`tests/live_benchmark.py` measures the same invariants against a **real configured
-provider**. It is skipped unless **both** `MOCK_LLM=false` **and** `LLM_API_KEY` are
-set (`@pytest.mark.skipif`), so the default `pytest` run produces **no live numbers**
-and none are reported in this README. It uses whatever provider/model `backend/.env`
-configures through `LLM_PROVIDER`, `LLM_BASE_URL`, `EXTRACTOR_MODEL`, and
-`CHECKER_MODEL` (e.g. an OpenAI-compatible NVIDIA NIM or Groq endpoint); the model is
-not hard-coded. To run it (first 5 evaluation cases):
-
-```bash
-# backend/.env: MOCK_LLM=false, LLM_API_KEY=<key>, plus provider/model variables
-cd backend
-pytest -v -s tests/live_benchmark.py
+### Frontend Tests, Typecheck & Build
+```powershell
+cd frontend
+npm test
+npx tsc -b
+npm run build
 ```
 
-It prints the execution-mode counts (LLM-backed vs. rules fallback), per-population
-Confirmed counts, ungrounded-`Confirmed` rate, vague-term recall, missing-slot accuracy,
-and p95 latency for the sampled cases.
+### Endpoint Smoke Test (against running backend)
+```powershell
+python scripts/smoke_test.py --base-url http://127.0.0.1:8000
+```
 
-> **Live-run status:** the benchmark reports `VALID` only when every sampled case was
-> LLM-backed, `DEGRADED` when only some cases were LLM-backed, and `INVALID` when no
-> case was LLM-backed. LLM-backed and fallback metrics are printed separately and are
-> never combined into a single live-LLM figure; a complete fallback fails the run
-> instead of passing on vacuous assertions. No live result is published here.
+### 7-Metric Evaluation Harness (Offline Deterministic vs. Live LLM)
+See [`EVALUATION_RESULTS.md`](EVALUATION_RESULTS.md). Because no `LLM_API_KEY` is checked into the repository, [`EVALUATION_RESULTS.md`](EVALUATION_RESULTS.md) publishes only **Offline Deterministic Harness (`MOCK_LLM=true`)** metrics and explicitly marks live LLM results as **not run live yet**:
+
+```powershell
+# Offline deterministic harness (MOCK_LLM=true, 16 requests / 20 reply checks)
+cd backend; .\.venv\Scripts\python.exe scripts\run_evaluation.py --offline --dataset tests\eval_holdout.json
+
+# Live single-call LLM baseline vs. BriefReady pipeline (requires MOCK_LLM=false and LLM_API_KEY in backend/.env)
+cd backend; .\.venv\Scripts\python.exe scripts\run_evaluation.py --dataset tests\eval_holdout.json
+```
+
+---
+
+## Known Limitations
+
+- **Live LLM evaluation pending key:** The 7-metric harness, 16 unseen holdout requests, and 6 `reply_eval` scenarios (20 checks) are ready, but live single-call vs. pipeline metrics require configuring a live `LLM_API_KEY` in `backend/.env`.
+- **Single-turn reply merger:** Follow-up reply merging verifies sentences against the latest reply without persisting multi-turn reply threads on a server (all drafts and **Change History** live in browser `localStorage` with cross-tab sync).
+- **Offline/Mock mode vs. live LLM:** When `MOCK_LLM=true` or when upstream LLM calls fall back to `rules_extractor.py`, extraction uses deterministic patterns and handles common phrasing well, but cannot generalize to arbitrary creative phrasing like a live LLM.
+- **In-memory IP rate limiter:** FastAPI's sliding-window IP rate limiter resets across separate serverless instances or restarts.

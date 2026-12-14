@@ -1,246 +1,157 @@
 import { findQuoteRange } from '../engine/verifier';
-import { replyTextFingerprint } from '../utils/changeHistory';
 import type {
-  AnalyzeResponse,
-  BriefItem as ApiBriefItem,
-  MergeReplyRequest,
-  MergeReplyResponse,
-  Metrics,
-  QuestionItem,
-} from '../types/api';
-import type {
-  ApiErrorKind,
+  BackendAnalyzeMeta,
   BackendLabel,
+  BackendQuestionSnapshot,
   BriefCategory,
   BriefExtractionResult,
   BriefItem,
   BriefMetrics,
   BriefStatus,
   CaughtHallucination,
+  ContradictionItem,
+  ExtractorMode,
   MergeReplyResult,
+  ReplyConflictItem,
+  ReplyMergeMode,
+  ReplySentenceItem,
   ReplyUpdateProposal,
+  TemporalRole,
+  UnansweredQuestionItem,
 } from '../types/brief';
 
-/**
- * Transport-level failure talking to the BriefReady API.
- * Callers can distinguish a timeout from an HTTP rejection without parsing messages.
- */
-export class ApiError extends Error {
-  readonly kind: ApiErrorKind;
-  readonly status?: number;
-  readonly detail?: string;
+export const DEFAULT_BACKEND_TIMEOUT_MS = 55_000;
 
-  constructor(kind: ApiErrorKind, message: string, options: { status?: number; detail?: string } = {}) {
+export type ApiErrorCode =
+  | 'VALIDATION'
+  | 'RATE_LIMIT'
+  | 'CONFIG_ERROR'
+  | 'SERVER_ERROR'
+  | 'TIMEOUT'
+  | 'NETWORK_ERROR'
+  | 'CANCELLED';
+
+export class ApiError extends Error {
+  readonly code: ApiErrorCode;
+  readonly status?: number;
+  readonly retryAfterSeconds?: number;
+  readonly canUseOfflineFallback: boolean;
+
+  constructor(
+    code: ApiErrorCode,
+    message: string,
+    options?: {
+      status?: number;
+      retryAfterSeconds?: number;
+      canUseOfflineFallback?: boolean;
+    }
+  ) {
     super(message);
     this.name = 'ApiError';
-    this.kind = kind;
-    this.status = options.status;
-    this.detail = options.detail;
+    this.code = code;
+    this.status = options?.status;
+    this.retryAfterSeconds = options?.retryAfterSeconds;
+    this.canUseOfflineFallback = options?.canUseOfflineFallback ?? false;
   }
 }
 
-/** Local backend used by `npm run dev`. */
-export const DEV_API_BASE_URL = 'http://127.0.0.1:8000';
+interface BackendBriefItem {
+  id: string;
+  label: BackendLabel;
+  category: string;
+  text: string;
+  quote: string | null;
+  start_offset: number | null;
+  end_offset: number | null;
+  reason?: string;
+  detail_keys?: string[];
+  temporal_role?: TemporalRole | null;
+  downgraded?: boolean;
+  reply_quote?: string | null;
+  confidence?: number;
+}
+
+interface BackendRejectedClaim {
+  id: string;
+  category: string;
+  text: string;
+  quote: string | null;
+  error_codes: string[];
+  reason: string;
+  retry_attempts?: number;
+}
+
+interface BackendAnalyzeResponse {
+  items: BackendBriefItem[];
+  rejected_claims: BackendRejectedClaim[];
+  questions: BackendQuestionSnapshot[];
+  brief_fields?: Record<string, unknown>;
+  checklist?: Array<unknown>;
+  contradictions?: ContradictionItem[];
+  metrics: {
+    confidence_score: number;
+    verified_quotes: number;
+    total_proposed_quotes: number;
+    readiness_score: number;
+    confirmed_items: number;
+    total_items: number;
+    rejected_count?: number;
+    retry_rounds?: number;
+    contradiction_count?: number;
+    quote_verification_rate?: number;
+    readiness_band?: string;
+  };
+  messages?: {
+    whatsapp: string;
+    sms: string;
+    email: string;
+  } | null;
+  guidance?: {
+    stage_hint: string;
+    next_action: string;
+    must_ask_remaining: number;
+    ready_to_send: boolean;
+    priority_order: string[];
+  } | null;
+  meta?: BackendAnalyzeMeta;
+  project_type?: string;
+}
+
+interface BackendMergeReplyResponse {
+  sentences?: ReplySentenceItem[];
+  proposed_updates: ReplyUpdateProposal[];
+  unanswered_questions?: UnansweredQuestionItem[];
+  conflicting_information?: ReplyConflictItem[];
+  rejected_updates?: BackendRejectedClaim[];
+  items?: BackendBriefItem[];
+  mode?: 'llm' | 'rules_fallback' | 'mock';
+  fallback_reason?: string | null;
+}
 
 /**
- * Client-side deadline for `/api/analyze`.
- *
- * The backend gives the extraction/verification loop a soft budget of
- * `MAX_TIME_SECONDS` (default 40s) and only checks that budget between LLM calls, so a
- * request can legitimately overshoot it. Observed production p95 was ~24.4s for LLM calls
- * and ~31.2s during fallback/rate-limit conditions. 60s clears that worst case with
- * headroom while staying bounded, so a genuinely hung request still fails predictably.
+ * Resolves the API base URL.
+ * - Explicit `VITE_API_BASE_URL` takes precedence.
+ * - On localhost/127.0.0.1 dev servers (not port 8000), targets local FastAPI on port 8000.
+ * - In deployed/production builds (e.g. Vercel with `/api/*` rewrites), returns `""` for same-origin `/api/*`.
  */
-export const DEFAULT_ANALYZE_TIMEOUT_MS = 60000;
-
-/**
- * Client-side deadline for `/api/merge-reply`.
- *
- * Merge-reply runs a single reply-extraction pass plus deterministic quote verification,
- * with no multi-round retry loop, so it is expected to finish sooner than a full analysis.
- * 45s covers the single LLM call (the state machine's own default budget is 25s) and cold
- * starts without letting a hung request block the modal indefinitely.
- *
- * This is a client-side bound only — no retries are added, so a merge is never duplicated.
- */
-export const DEFAULT_MERGE_TIMEOUT_MS = 45000;
-
-/**
- * Resolve which origin API requests should target.
- *
- * Resolution order:
- * 1. `VITE_API_BASE_URL` when set — an explicit override always wins. A trailing
- *    `/api` is stripped so both `https://host` and `https://host/api` work.
- * 2. `http://127.0.0.1:8000` on localhost / loopback hostnames (local development).
- * 3. `''` everywhere else, which produces same-origin requests (`/api/...`) handled
- *    by the Vercel rewrite. This is never "skip the backend".
- *
- * The result is always a string, so callers can no longer silently bypass the API.
- */
-export function resolveApiBaseUrl(
-  configured: string | undefined = import.meta.env.VITE_API_BASE_URL,
-  hostname: string | undefined = typeof window !== 'undefined' ? window.location.hostname : undefined
-): string {
-  const trimmed = configured?.trim();
-  if (trimmed) {
-    const withoutTrailingSlash = trimmed.replace(/\/+$/, '');
-    if (withoutTrailingSlash === '' || withoutTrailingSlash === '.') {
-      return '';
-    }
-    if (withoutTrailingSlash.toLowerCase().endsWith('/api')) {
-      return withoutTrailingSlash.slice(0, -4).replace(/\/+$/, '');
-    }
-    return withoutTrailingSlash;
+export function getApiBaseUrl(): string | null {
+  const configured = import.meta.env.VITE_API_BASE_URL?.trim();
+  if (configured) {
+    return configured.replace(/\/+$/, '');
   }
-
-  if (!hostname) {
-    // No browser context (SSR, unit tests): behave like a same-origin deployment.
+  if (typeof window !== 'undefined') {
+    const { hostname, port } = window.location;
+    if ((hostname === 'localhost' || hostname === '127.0.0.1') && port !== '8000') {
+      return 'http://127.0.0.1:8000';
+    }
     return '';
   }
-
-  const host = hostname.toLowerCase();
-  if (host === 'localhost' || host === '127.0.0.1' || host === '[::1]' || host === '::1') {
-    return DEV_API_BASE_URL;
-  }
-
-  return '';
-}
-
-export function getApiBaseUrl(): string {
-  return resolveApiBaseUrl();
-}
-
-/** Join a resolved base URL with an API path. An empty base yields a relative URL. */
-export function buildApiUrl(path: string, baseUrl: string = getApiBaseUrl()): string {
-  const suffix = path.startsWith('/') ? path : `/${path}`;
-  return `${baseUrl}${suffix}`;
-}
-
-interface ApiRequestOptions extends RequestInit {
-  timeoutMs?: number;
-}
-
-async function readErrorDetail(response: Response): Promise<string | undefined> {
-  try {
-    const body = await response.text();
-    if (!body) return undefined;
-    try {
-      const parsed = JSON.parse(body) as { detail?: unknown; message?: unknown };
-      const raw = parsed.detail ?? parsed.message;
-      if (typeof raw === 'string') return raw;
-      if (raw) return JSON.stringify(raw);
-    } catch {
-      // Not JSON — fall through and use the raw text.
-    }
-    return body.slice(0, 300);
-  } catch {
-    return undefined;
-  }
-}
-
-async function toHttpError(response: Response): Promise<ApiError> {
-  const detail = await readErrorDetail(response);
-
-  if (response.status === 429) {
-    const retryAfterHeader = response.headers.get('Retry-After');
-    const retryAfter = Number(retryAfterHeader);
-    const wait = Number.isFinite(retryAfter) && retryAfter > 0
-      ? ` Try again in ${Math.ceil(retryAfter)}s.`
-      : ' Please wait a moment and try again.';
-    return new ApiError('http', `The API is rate limiting requests (HTTP 429).${wait}`, {
-      status: 429,
-      detail,
-    });
-  }
-
-  if (response.status === 400) {
-    return new ApiError(
-      'http',
-      detail ? `The API rejected the request (HTTP 400): ${detail}` : 'The API rejected the request (HTTP 400).',
-      { status: 400, detail }
-    );
-  }
-
-  const statusLine = `HTTP ${response.status}${response.statusText ? ` ${response.statusText}` : ''}`;
-  return new ApiError(
-    'http',
-    detail ? `The API failed with ${statusLine}: ${detail}` : `The API failed with ${statusLine}.`,
-    { status: response.status, detail }
-  );
-}
-
-/**
- * Perform a JSON request against the API with a bounded timeout and typed failures.
- * Throws `ApiError` for timeouts, caller aborts, network failures, HTTP errors and invalid
- * bodies.
- *
- * The timeout aborts the fetch, so the browser stops waiting; it does not prove the server
- * stopped working. Callers must not retry non-idempotent operations after a timeout. An
- * optional `signal` lets a component cancel an in-flight request (the timeout still applies).
- */
-export async function requestApi<T>(url: string, options: ApiRequestOptions = {}): Promise<T> {
-  const { timeoutMs = DEFAULT_ANALYZE_TIMEOUT_MS, signal: callerSignal, ...init } = options;
-  const controller = new AbortController();
-  let timedOut = false;
-  const timer = globalThis.setTimeout(() => {
-    timedOut = true;
-    controller.abort();
-  }, timeoutMs);
-  const forwardAbort = () => controller.abort();
-  if (callerSignal) {
-    if (callerSignal.aborted) {
-      controller.abort();
-    } else {
-      callerSignal.addEventListener('abort', forwardAbort, { once: true });
-    }
-  }
-  // A signal that was already aborted must never reach the network (some environments
-  // resolve an already-aborted request instead of rejecting it).
-  if (callerSignal?.aborted) {
-    globalThis.clearTimeout(timer);
-    throw new ApiError('aborted', 'The request was cancelled before the API responded.');
-  }
-
-  let response: Response;
-  try {
-    response = await fetch(url, { ...init, signal: controller.signal });
-  } catch {
-    // A caller cancellation is not a transport fault and must not trigger offline fallback.
-    if (callerSignal?.aborted) {
-      throw new ApiError('aborted', 'The request was cancelled before the API responded.');
-    }
-    if (timedOut) {
-      const timeoutLabel = timeoutMs >= 1000 ? `${Math.round(timeoutMs / 1000)}s` : `${timeoutMs}ms`;
-      throw new ApiError(
-        'timeout',
-        `The API did not respond within ${timeoutLabel}. It may still be processing on the server — the request was not retried automatically.`
-      );
-    }
-    throw new ApiError(
-      'network',
-      'Could not reach the BriefReady API. Check your connection or that the API deployment is running.'
-    );
-  } finally {
-    globalThis.clearTimeout(timer);
-    callerSignal?.removeEventListener('abort', forwardAbort);
-  }
-
-  if (!response.ok) {
-    throw await toHttpError(response);
-  }
-
-  try {
-    return (await response.json()) as T;
-  } catch {
-    throw new ApiError('invalid-response', 'The API returned a response that was not valid JSON.', {
-      status: response.status,
-    });
-  }
+  return null;
 }
 
 function mapCategory(backendCategory: string, status: BriefStatus): BriefCategory {
   const lower = backendCategory.toLowerCase();
-  if (lower === 'scope' || lower === 'page' || lower === 'pages' || lower === 'platform') {
+  if (lower === 'scope' || lower === 'page' || lower === 'pages' || lower === 'platform' || lower === 'format' || lower === 'deliverable') {
     return 'Deliverables';
   }
   if (lower === 'feature' || lower === 'features' || lower === 'tooling') {
@@ -249,13 +160,13 @@ function mapCategory(backendCategory: string, status: BriefStatus): BriefCategor
   if (lower === 'budget' || lower === 'budget covers') {
     return 'Constraints';
   }
-  if (lower === 'deadline' || lower === 'date' || lower === 'timeline') {
+  if (lower === 'deadline' || lower === 'date' || lower === 'timeline' || lower === 'historical date' || lower === 'reference date' || lower === 'date format') {
     return 'Dates';
   }
   if (lower === 'content' || lower === 'client provides' || lower === 'content owner') {
     return 'Responsibilities';
   }
-  if (lower === 'vague term') {
+  if (lower === 'vague term' || lower === 'style') {
     return 'Vague Terms';
   }
   if (lower === 'definition of done') {
@@ -276,20 +187,25 @@ export function mapStatusToBackendLabel(status: BriefStatus): BackendLabel {
   return 'Missing';
 }
 
-/**
- * Convert editable UI items into the backend merge-request item contract.
- *
- * `text` must be the *original* source text, never the editable display `value`: users can
- * edit `value` in the Draft Brief tab, and sending that back as the item text would compare
- * a client reply against a rewritten (non-source) claim. IDs, source quotes and offsets are
- * the immutable provenance the backend verifies and returns, so they are passed through as-is.
- */
-export function toBackendItems(items: BriefItem[]): ApiBriefItem[] {
+function mapBackendMetaMode(meta?: BackendAnalyzeMeta): ExtractorMode {
+  if (!meta) return 'backend-mock';
+  if (meta.mode === 'llm') return 'backend-llm';
+  if (meta.mode === 'rules_fallback') return 'backend-rules-fallback';
+  return 'backend-mock';
+}
+
+function mapReplyMode(mode?: 'llm' | 'rules_fallback' | 'mock'): ReplyMergeMode {
+  if (mode === 'llm') return 'backend-llm';
+  if (mode === 'rules_fallback') return 'backend-rules-fallback';
+  return 'backend-mock';
+}
+
+export function toBackendItems(items: BriefItem[]): BackendBriefItem[] {
   return items.map((item) => ({
     id: item.id,
     label: mapStatusToBackendLabel(item.status),
     category: item.backend_category || item.category,
-    text: item.original_text ?? item.value,
+    text: item.value,
     quote: item.source_quote || null,
     start_offset: item.start_offset ?? null,
     end_offset: item.end_offset ?? null,
@@ -298,62 +214,166 @@ export function toBackendItems(items: BriefItem[]): ApiBriefItem[] {
     temporal_role: item.temporal_role ?? null,
     downgraded: Boolean(item.hallucination_caught),
     reply_quote: item.reply_quote ?? null,
-    confidence: 1,
+    confidence: item.confidence ?? (item.status === 'confirmed' ? 0.95 : item.status === 'unclear' ? 0.5 : 0.0),
   }));
 }
 
-function assertAnalyzeResponse(data: unknown): asserts data is AnalyzeResponse {
-  const candidate = data as Partial<AnalyzeResponse> | null;
-  if (!candidate || typeof candidate !== 'object' || !Array.isArray(candidate.items)) {
-    throw new ApiError('invalid-response', 'The API response did not include an items array.');
+export function toBackendQuestions(items: BriefItem[]): BackendQuestionSnapshot[] {
+  return items
+    .filter((item) => item.status !== 'confirmed')
+    .map((item) => ({
+      id: item.question_id || `q-${item.id}`,
+      priority: item.blocker_level === 'nice-to-ask' ? 'nice' : 'must',
+      status: 'open',
+      text:
+        item.question ||
+        (item.status === 'missing'
+          ? `Could you confirm the details for "${item.label || item.category}"?`
+          : `Could you clarify "${item.source_quote || item.value}"?`),
+      linked_item_id: item.id,
+      source_quote: item.source_quote || null,
+      why: item.question_why ?? null,
+    }));
+}
+
+async function parseErrorResponse(response: Response): Promise<ApiError> {
+  let detail = '';
+  try {
+    const body = (await response.json()) as { detail?: unknown };
+    if (typeof body?.detail === 'string') {
+      detail = body.detail;
+    } else if (Array.isArray(body?.detail)) {
+      detail = body.detail
+        .map((err) => (typeof err?.msg === 'string' ? err.msg : ''))
+        .filter(Boolean)
+        .join('; ');
+    }
+  } catch {
+    // Response may not be JSON (e.g., proxy HTML error page)
   }
 
-  const metrics = candidate.metrics as unknown as Record<string, unknown> | undefined;
-  if (!metrics || typeof metrics !== 'object') {
-    throw new ApiError('invalid-response', 'The API response did not include verification metrics.');
-  }
-
-  const requiredMetrics = [
-    'confidence_score',
-    'verified_quotes',
-    'total_proposed_quotes',
-    'readiness_score',
-    'confirmed_items',
-    'total_items',
-  ] as const;
-  const missingMetric = requiredMetrics.find((key) => typeof metrics[key] !== 'number');
-  if (missingMetric) {
-    throw new ApiError(
-      'invalid-response',
-      `The API response was missing the "${missingMetric}" metric. The backend and frontend contracts may have drifted.`
+  if (response.status === 400 || response.status === 422) {
+    return new ApiError(
+      'VALIDATION',
+      detail || 'Please check your input text and try again.',
+      { status: response.status, canUseOfflineFallback: false }
     );
   }
+
+  if (response.status === 429) {
+    const retryAfterHeader = response.headers.get('Retry-After');
+    const retryAfter = retryAfterHeader ? Number.parseInt(retryAfterHeader, 10) : undefined;
+    const waitHint =
+      retryAfter && !Number.isNaN(retryAfter)
+        ? ` Please wait ~${retryAfter}s and click Retry.`
+        : ' Please wait a few seconds and click Retry.';
+    return new ApiError(
+      'RATE_LIMIT',
+      `Rate limit reached (HTTP 429).${waitHint}`,
+      {
+        status: 429,
+        retryAfterSeconds: Number.isNaN(retryAfter ?? Number.NaN) ? undefined : retryAfter,
+        canUseOfflineFallback: true,
+      }
+    );
+  }
+
+  if (response.status === 503 || /LLM_API_KEY/i.test(detail)) {
+    return new ApiError(
+      'CONFIG_ERROR',
+      detail || 'Server AI model is not configured (missing LLM_API_KEY).',
+      { status: response.status, canUseOfflineFallback: true }
+    );
+  }
+
+  return new ApiError(
+    'SERVER_ERROR',
+    detail || `Verification server error (HTTP ${response.status}). Your draft is preserved — click Retry.`,
+    { status: response.status, canUseOfflineFallback: true }
+  );
 }
 
-/** Map the backend metrics contract onto the camelCase UI metrics model. */
-export function toBriefMetrics(metrics: Metrics): BriefMetrics {
-  return {
-    confidenceScore: metrics.confidence_score,
-    verifiedQuotes: metrics.verified_quotes,
-    totalProposedQuotes: metrics.total_proposed_quotes,
-    readinessScore: metrics.readiness_score,
-    confirmedItems: metrics.confirmed_items,
-    totalItems: metrics.total_items,
-  };
+async function fetchWithTimeout(
+  url: string,
+  init: RequestInit,
+  timeoutMs: number,
+  externalSignal?: AbortSignal
+): Promise<Response> {
+  const controller = new AbortController();
+  let timedOut = false;
+
+  const onExternalAbort = () => controller.abort();
+  if (externalSignal) {
+    if (externalSignal.aborted) {
+      throw new ApiError('CANCELLED', 'Verification cancelled.', { canUseOfflineFallback: false });
+    }
+    externalSignal.addEventListener('abort', onExternalAbort, { once: true });
+  }
+
+  const timer = window.setTimeout(() => {
+    timedOut = true;
+    controller.abort();
+  }, timeoutMs);
+
+  try {
+    return await fetch(url, { ...init, signal: controller.signal });
+  } catch (err) {
+    if (err instanceof ApiError) throw err;
+    if (err instanceof DOMException && err.name === 'AbortError') {
+      if (externalSignal?.aborted && !timedOut) {
+        throw new ApiError('CANCELLED', 'Verification cancelled.', { canUseOfflineFallback: false });
+      }
+      const secs = Math.round(timeoutMs / 1000);
+      throw new ApiError(
+        'TIMEOUT',
+        `Verification timed out after ${secs}s (server may be cold-starting or model was slow). Your text is safe — click Retry.`,
+        { canUseOfflineFallback: true }
+      );
+    }
+    throw new ApiError(
+      'NETWORK_ERROR',
+      'Could not reach the verification backend. Ensure the API server is running or check your network, then click Retry.',
+      { canUseOfflineFallback: true }
+    );
+  } finally {
+    window.clearTimeout(timer);
+    if (externalSignal) {
+      externalSignal.removeEventListener('abort', onExternalAbort);
+    }
+  }
 }
 
-/**
- * Adapter/view-model layer: translate a complete backend `/api/analyze` response into the
- * shape existing components already expect, while preserving the untouched response on
- * `api` as the single source of truth.
- *
- * The backend already computes authoritative `metrics`, `brief_fields`, `checklist`,
- * `messages`, `guidance`, `questions` and `rejected_claims`; this adapter never rebuilds
- * them from the flattened items. Components can keep consuming `items`/`verification`
- * unchanged during the UI migration.
- */
-export function mapAnalyzeResponseToView(data: AnalyzeResponse): BriefExtractionResult {
-  const questionByItem = new Map<string, QuestionItem>();
+export async function analyzeViaBackend(
+  text: string,
+  options?: { timeoutMs?: number; signal?: AbortSignal }
+): Promise<BriefExtractionResult> {
+  const baseUrl = getApiBaseUrl();
+  if (baseUrl === null) {
+    throw new ApiError(
+      'NETWORK_ERROR',
+      'No backend URL is available in this environment.',
+      { canUseOfflineFallback: true }
+    );
+  }
+
+  const timeoutMs = options?.timeoutMs ?? DEFAULT_BACKEND_TIMEOUT_MS;
+  const response = await fetchWithTimeout(
+    `${baseUrl}/api/analyze`,
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ text }),
+    },
+    timeoutMs,
+    options?.signal
+  );
+
+  if (!response.ok) {
+    throw await parseErrorResponse(response);
+  }
+
+  const data = (await response.json()) as BackendAnalyzeResponse;
+  const questionByItem = new Map<string, BackendQuestionSnapshot>();
   for (const q of data.questions ?? []) {
     if (q.linked_item_id && !questionByItem.has(q.linked_item_id)) {
       questionByItem.set(q.linked_item_id, q);
@@ -369,15 +389,7 @@ export function mapAnalyzeResponseToView(data: AnalyzeResponse): BriefExtraction
       id: raw.id,
       category,
       label: raw.category,
-      // A missing item keeps the backend's specific gap statement ("... is not specified")
-      // rather than a generic placeholder. Two distinct gaps (e.g. Scope and Platform, which
-      // both map to the Deliverables category) therefore stay distinguishable instead of
-      // rendering as identical duplicate "To be confirmed" requirement rows. Nothing is
-      // invented: the text is the backend's own verified description of what is absent.
-      value: raw.text,
-      // Preserve the backend's original text separately from the editable display value so
-      // merge requests never lose the real source claim after a user edits the item.
-      original_text: raw.text,
+      value: status === 'missing' ? 'To be confirmed' : raw.text,
       status,
       source_quote: raw.quote ?? '',
       start_offset: raw.start_offset,
@@ -385,7 +397,7 @@ export function mapAnalyzeResponseToView(data: AnalyzeResponse): BriefExtraction
       edited_by_user: false,
       backend_category: raw.category,
       detail_keys: raw.detail_keys ?? [],
-      temporal_role: raw.temporal_role,
+      temporal_role: raw.temporal_role ?? null,
       hallucination_caught: Boolean(raw.downgraded),
       blocker_level: linkedQ
         ? linkedQ.priority === 'must'
@@ -394,8 +406,12 @@ export function mapAnalyzeResponseToView(data: AnalyzeResponse): BriefExtraction
         : status === 'missing'
         ? 'must-ask'
         : 'nice-to-ask',
+      question_id: linkedQ?.id,
       question: linkedQ?.text ?? (status === 'missing' ? raw.text : undefined),
+      question_why: linkedQ?.why ?? null,
       checked: false,
+      reply_quote: raw.reply_quote ?? undefined,
+      confidence: raw.confidence,
     };
   });
 
@@ -407,8 +423,19 @@ export function mapAnalyzeResponseToView(data: AnalyzeResponse): BriefExtraction
     errorCodes: rej.error_codes,
   }));
 
-  // The backend metrics are authoritative: map them verbatim instead of recomputing.
-  const metrics: BriefMetrics = toBriefMetrics(data.metrics);
+  const metrics: BriefMetrics = {
+    confidenceScore: data.metrics.confidence_score,
+    verifiedQuotes: data.metrics.verified_quotes,
+    totalProposedQuotes: data.metrics.total_proposed_quotes,
+    readinessScore: data.metrics.readiness_score,
+    confirmedItems: data.metrics.confirmed_items,
+    totalItems: data.metrics.total_items,
+    rejectedCount: data.metrics.rejected_count,
+    retryRounds: data.metrics.retry_rounds,
+    contradictionCount: data.metrics.contradiction_count,
+    quoteVerificationRate: data.metrics.quote_verification_rate,
+    readinessBand: data.metrics.readiness_band,
+  };
 
   return {
     items,
@@ -420,31 +447,10 @@ export function mapAnalyzeResponseToView(data: AnalyzeResponse): BriefExtraction
     },
     contradictions: data.contradictions ?? [],
     metrics,
-    extractorMode: 'backend-api',
-    api: data,
+    questions: data.questions ?? [],
+    meta: data.meta,
+    extractorMode: mapBackendMetaMode(data.meta),
   };
-}
-
-/**
- * Call POST /api/analyze, validate the envelope, and adapt the verified backend response
- * into the UI view model (see {@link mapAnalyzeResponseToView}).
- * Throws `ApiError` when the backend is unreachable, slow, rejecting or malformed;
- * the caller decides whether a local fallback is acceptable.
- */
-export async function analyzeViaBackend(
-  text: string,
-  timeoutMs = DEFAULT_ANALYZE_TIMEOUT_MS,
-  signal?: AbortSignal
-): Promise<BriefExtractionResult> {
-  const data = await requestApi<AnalyzeResponse>(buildApiUrl('/api/analyze'), {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ text }),
-    timeoutMs,
-    signal,
-  });
-  assertAnalyzeResponse(data);
-  return mapAnalyzeResponseToView(data);
 }
 
 function splitSentencesOffline(reply: string): Array<{ text: string; start: number; end: number }> {
@@ -462,39 +468,50 @@ function splitSentencesOffline(reply: string): Array<{ text: string; start: numb
   return results;
 }
 
-const VAGUE_REPLY_RX = /\b(?:soon|asap|later|next\s+(?:week|month|tuesday|monday|wednesday|thursday|friday)|tomorrow|modern|clean|premium|fast|simple|flexible)\b/i;
+const VAGUE_REPLY_RX = /\b(?:soon|asap|later|next\s+(?:week|month|tuesday|monday|wednesday|thursday|friday)|tomorrow|modern|clean|premium|fast|simple|flexible|not\s+sure|unsure|maybe|might|still\s+deciding|tbd|pending|tentative(?:ly)?|undecided)\b/i;
+const REVISION_CUE_RX = /\b(?:not\s+[^.,;!?]+,\s*(?:make\s+it|it'?s|budget\s+is|actually)|instead\s+of|changed\s+(?:our|my)\s+mind|actually|make\s+it|switch(?:ing)?\s+to|replace|no\s+longer|cancel|drop|remove|rather\s+than)\b/i;
 const HARD_DATE_RX = /\b(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?\s+\d{1,2}|\b\d{4}-\d{2}-\d{2}\b|\b\d{1,2}\/\d{1,2}/i;
 const MONEY_RX = /(?:\$|₹|€|£)\s?\d[\d,]*|\b\d[\d,]*\s?(?:USD|INR|EUR|GBP|dollars)\b/i;
 const SPEED_RX = /\b\d+(?:\.\d+)?\s?(?:s|sec|secs|seconds|ms)\b/i;
 
-function mergeReplyOffline(items: BriefItem[], reply: string): MergeReplyResult {
+export function mergeReplyOffline(
+  items: BriefItem[],
+  reply: string,
+  questions?: BackendQuestionSnapshot[]
+): MergeReplyResult {
   const sentences = splitSentencesOffline(reply);
   const proposals: ReplyUpdateProposal[] = [];
-  // Fingerprint the complete reply so proposals from this session are identified distinctly
-  // from a different session that happens to quote the same sentence.
-  const reply_fingerprint = replyTextFingerprint(reply);
+  const conflictingInfo: ReplyConflictItem[] = [];
+  const matchedItemIds = new Set<string>();
 
   for (const item of items) {
-    if (item.status === 'confirmed') continue;
+    const isConfirmed = item.status === 'confirmed';
+    const candidateSentences = isConfirmed
+      ? sentences.filter((s) => REVISION_CUE_RX.test(s.text))
+      : sentences;
+    if (candidateSentences.length === 0) continue;
+
     const cat = (item.backend_category || item.category).toLowerCase();
     const labelLower = item.label.toLowerCase();
     let matched: { text: string; start: number; end: number } | undefined;
 
-    if (cat.includes('date') || labelLower.includes('deadline') || labelLower.includes('quickly') || labelLower.includes('soon')) {
-      matched = sentences.find((s) => HARD_DATE_RX.test(s.text));
+    if (cat.includes('date') || cat.includes('deadline') || labelLower.includes('deadline') || labelLower.includes('quickly') || labelLower.includes('soon')) {
+      matched = candidateSentences.find((s) => HARD_DATE_RX.test(s.text));
       if (!matched) {
-        matched = sentences.find((s) => VAGUE_REPLY_RX.test(s.text));
+        matched = candidateSentences.find((s) => VAGUE_REPLY_RX.test(s.text));
       }
-    } else if (cat.includes('budget') || cat.includes('constraint') && labelLower.includes('budget')) {
-      matched = sentences.find((s) => MONEY_RX.test(s.text) || /\b(?:includ|cover|separate|fees?|plan)\b/i.test(s.text));
+    } else if (cat.includes('budget') || (cat.includes('constraint') && labelLower.includes('budget'))) {
+      matched = candidateSentences.find((s) => MONEY_RX.test(s.text) || /\b(?:includ|cover|separate|fees?|plan)\b/i.test(s.text));
     } else if (cat.includes('scope') || cat.includes('deliverable') || cat.includes('missing') || labelLower.includes('page') || labelLower.includes('sitemap')) {
-      matched = sentences.find((s) => /\b(?:home|about|contact|menu|shop|faq|pricing|blog|gallery|services|products?|pages?)\b/i.test(s.text));
+      matched = candidateSentences.find((s) => /\b(?:home|about|contact|menu|shop|faq|pricing|blog|gallery|services|products?|pages?)\b/i.test(s.text));
     } else if (cat.includes('content') || cat.includes('responsibilit')) {
-      matched = sentences.find((s) => /\b(?:write|provide|supply|send|copy|photos|figma|assets|team)\b/i.test(s.text));
+      matched = candidateSentences.find((s) => /\b(?:write|provide|supply|send|copy|photos|figma|assets|team)\b/i.test(s.text));
     } else if (cat.includes('vague') || labelLower.includes('fast') || labelLower.includes('modern') || labelLower.includes('clean') || labelLower.includes('premium')) {
-      matched = sentences.find((s) => SPEED_RX.test(s.text) || /\b(?:reference|example|like|under\s+\d|http|www\.|minimal|whitespace)\b/i.test(s.text));
+      matched = candidateSentences.find((s) => SPEED_RX.test(s.text) || /\b(?:reference|example|like|under\s+\d|http|www\.|minimal|whitespace)\b/i.test(s.text));
     } else if (cat.includes('feature') || cat.includes('tooling')) {
-      matched = sentences.find((s) => /\b(?:stripe|recharge|skio|shopify|wordpress|login|checkout|booking|none)\b/i.test(s.text));
+      matched = candidateSentences.find((s) => /\b(?:stripe|recharge|skio|shopify|wordpress|login|checkout|booking|none)\b/i.test(s.text));
+    } else if (cat.includes('definition of done')) {
+      matched = candidateSentences.find((s) => /\b(?:approv|sign[- ]?off|accept|ready when|done when)\b/i.test(s.text));
     }
 
     if (!matched) continue;
@@ -504,6 +521,20 @@ function mergeReplyOffline(items: BriefItem[], reply: string): MergeReplyResult 
     const isStillVague =
       VAGUE_REPLY_RX.test(matched.text) && !HARD_DATE_RX.test(matched.text) && !SPEED_RX.test(matched.text);
 
+    if (isConfirmed) {
+      conflictingInfo.push({
+        id: `offline-conflict-${item.id}`,
+        item_id: item.id,
+        category: item.backend_category || item.category,
+        existing_value: item.value,
+        existing_quote: item.source_quote || item.value,
+        reply_quote: matched.text,
+        explanation: `Reply revises or conflicts with confirmed ${item.label} ("${item.value}").`,
+        is_explicit_revision: REVISION_CUE_RX.test(matched.text),
+      });
+    }
+
+    matchedItemIds.add(item.id);
     proposals.push({
       item_id: item.id,
       category: item.backend_category || item.category,
@@ -514,20 +545,32 @@ function mergeReplyOffline(items: BriefItem[], reply: string): MergeReplyResult 
       reply_quote: matched.text,
       start_offset: matched.start,
       end_offset: matched.end,
-      reply_fingerprint,
       verified: true,
       reason: isStillVague
         ? 'Reply still uses relative or subjective wording — kept as Unclear.'
-        : 'Verified verbatim against client reply sentence.',
+        : 'Verified verbatim against client reply sentence (offline preview).',
+    });
+  }
+
+  const openSnapshot = (questions ?? toBackendQuestions(items)).filter((q) => q.status === 'open');
+  const unansweredQuestions: UnansweredQuestionItem[] = [];
+  for (const q of openSnapshot) {
+    if (q.linked_item_id && matchedItemIds.has(q.linked_item_id)) continue;
+    unansweredQuestions.push({
+      item_id: q.linked_item_id,
+      question_id: q.id,
+      category: q.why === 'Contradiction detected' ? 'Contradiction' : 'Open Question',
+      question_text: q.text,
+      priority: q.priority,
     });
   }
 
   return {
-    proposed_updates: proposals,
-    rejected_updates: [],
-    rejected_count: 0,
     sentences: sentences.map((s) => ({ text: s.text, start_offset: s.start, end_offset: s.end })),
-    items: [],
+    proposed_updates: proposals,
+    unanswered_questions: unansweredQuestions,
+    conflicting_information: conflictingInfo,
+    rejected_count: 0,
     mode: 'offline-verifier',
   };
 }
@@ -535,63 +578,52 @@ function mergeReplyOffline(items: BriefItem[], reply: string): MergeReplyResult 
 export async function mergeClientReply(
   items: BriefItem[],
   reply: string,
-  questions: QuestionItem[] = [],
-  timeoutMs = DEFAULT_MERGE_TIMEOUT_MS,
-  signal?: AbortSignal
+  options?: {
+    questions?: BackendQuestionSnapshot[];
+    timeoutMs?: number;
+    signal?: AbortSignal;
+  }
 ): Promise<MergeReplyResult> {
-  const payload: MergeReplyRequest = {
-    items: toBackendItems(items),
-    questions,
-    reply,
-  };
+  const baseUrl = getApiBaseUrl();
+  if (baseUrl === null) {
+    throw new ApiError(
+      'NETWORK_ERROR',
+      'No backend URL is available in this environment.',
+      { canUseOfflineFallback: true }
+    );
+  }
 
-  try {
-    const data = await requestApi<MergeReplyResponse>(buildApiUrl('/api/merge-reply'), {
+  const timeoutMs = options?.timeoutMs ?? DEFAULT_BACKEND_TIMEOUT_MS;
+  const questionsPayload = options?.questions ?? toBackendQuestions(items);
+
+  const response = await fetchWithTimeout(
+    `${baseUrl}/api/merge-reply`,
+    {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(payload),
-      timeoutMs,
-      signal,
-    });
-    const rejectedUpdates = data.rejected_updates ?? [];
-    // Tag every proposal with a fingerprint of the complete reply it was verified against, so
-    // history entries from different reply sessions (which may quote the same sentence) stay
-    // distinct. Computed from the request's full reply text, not a single sentence.
-    const reply_fingerprint = replyTextFingerprint(reply);
-    return {
-      // Proposed updates stay proposals: nothing here is applied to the brief. Acceptance is
-      // an explicit, per-proposal user action in the reply merger UI.
-      proposed_updates: (data.proposed_updates ?? []).map((proposal) => ({
-        ...proposal,
-        reply_fingerprint,
-      })),
-      // Rejections and their reasons are preserved, never silently dropped.
-      rejected_updates: rejectedUpdates,
-      rejected_count: rejectedUpdates.length,
-      sentences: data.sentences ?? [],
-      // The backend returns its own deep copy of the items, unchanged; keep them for
-      // provenance. Original source evidence is never overwritten by reply evidence.
-      items: data.items ?? [],
-      mode: 'backend-api',
-    };
-  } catch (error) {
-    // A request the API itself refused (bad payload, rate limit) must surface as an error:
-    // serving offline results would answer a different question than the user asked. This
-    // mirrors `extractor.ts` (`isRejectedRequest`).
-    if (
-      error instanceof ApiError &&
-      error.kind === 'http' &&
-      (error.status === 400 || error.status === 429)
-    ) {
-      throw error;
-    }
-    // A timeout or caller abort means the outcome is unknown: the backend may still be
-    // processing the reply. Generating offline proposals here would present a different
-    // engine's answer as if the request had simply failed, so surface it instead.
-    if (error instanceof ApiError && (error.kind === 'timeout' || error.kind === 'aborted')) {
-      throw error;
-    }
-    // Genuine connectivity and server faults keep the existing offline verifier fallback.
-    return mergeReplyOffline(items, reply);
+      body: JSON.stringify({
+        items: toBackendItems(items),
+        questions: questionsPayload,
+        reply,
+      }),
+    },
+    timeoutMs,
+    options?.signal
+  );
+
+  if (!response.ok) {
+    throw await parseErrorResponse(response);
   }
+
+  const data = (await response.json()) as BackendMergeReplyResponse;
+  return {
+    sentences: data.sentences ?? [],
+    proposed_updates: data.proposed_updates ?? [],
+    unanswered_questions: data.unanswered_questions ?? [],
+    conflicting_information: data.conflicting_information ?? [],
+    rejected_count: data.rejected_updates?.length ?? 0,
+    rejected_updates: data.rejected_updates ?? [],
+    mode: mapReplyMode(data.mode),
+    fallback_reason: data.fallback_reason ?? null,
+  };
 }

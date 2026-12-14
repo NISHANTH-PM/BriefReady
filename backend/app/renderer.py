@@ -126,6 +126,46 @@ def build_checklist(items: list[BriefItem], project_type: str = "website") -> li
     return checklist
 
 
+_CONTRADICTION_QUESTION_TEMPLATES: dict[str, str] = {
+    "scope_complexity_mismatch": (
+        "Your request asks for a simple/minimal build alongside multiple complex features "
+        "— should we trim Phase 1 features to fit a minimal release, or expand the timeline and budget?"
+    ),
+    "timeline_vs_scope": (
+        "Your target deadline is very tight for the full scope requested "
+        "— which must-have deliverables should be in Phase 1 to hit the deadline, or can the launch date move?"
+    ),
+    "budget_vs_scope": (
+        "The stated budget is tight for the full feature list requested "
+        "— which features are essential for Phase 1, or is there flexibility to increase the budget?"
+    ),
+    "conflicting_budget": (
+        "Multiple budget figures were mentioned — which single approved budget applies to this project?"
+    ),
+    "conflicting_deadline": (
+        "Multiple target delivery dates were mentioned — which exact calendar date is the committed final deadline?"
+    ),
+    "conflicting_timeline_urgency": (
+        "Your request mentions both urgent delivery and no rush — what is the true priority and target calendar date?"
+    ),
+    "conflicting_platform": (
+        "Multiple standalone platforms were named — which single platform should be the primary build target (or should they be integrated)?"
+    ),
+}
+
+
+def _format_contradiction_question(contradiction: ContradictionFlag) -> str:
+    quote_hint = ""
+    if len(contradiction.quotes) >= 2:
+        quote_hint = f' ("{contradiction.quotes[0]}" vs. "{contradiction.quotes[1]}")'
+    elif len(contradiction.quotes) == 1:
+        quote_hint = f' ("{contradiction.quotes[0]}")'
+    base = _CONTRADICTION_QUESTION_TEMPLATES.get(contradiction.type)
+    if base:
+        return f"Conflict detected{quote_hint}: {base}"
+    return f"We noticed a potential conflict{quote_hint}: {contradiction.description} Which priority should take precedence?"
+
+
 def build_questions(
     items: list[BriefItem],
     contradictions: list[ContradictionFlag] | None = None,
@@ -236,7 +276,7 @@ def build_questions(
                 id=f"q-{contradiction.id}",
                 priority="must",
                 status="open",
-                text=f"We noticed a potential conflict ({contradiction.description}) — which priority should take precedence?",
+                text=_format_contradiction_question(contradiction),
                 linked_item_id=contradiction.item_ids[0] if contradiction.item_ids else None,
                 source_quote=contradiction.quotes[0] if contradiction.quotes else None,
                 why="Contradiction detected",

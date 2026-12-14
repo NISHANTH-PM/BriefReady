@@ -258,13 +258,40 @@ class ProposedUpdate(BaseModel):
     reason: str
 
 
+class UnansweredQuestion(BaseModel):
+    """Open question or requirement still unanswered after evaluating a client reply."""
+
+    item_id: str | None = None
+    question_id: str | None = None
+    category: str
+    question_text: str
+    priority: Priority = "must"
+
+
+class ReplyConflict(BaseModel):
+    """Conflict detected when a client reply contradicts an already-confirmed brief item."""
+
+    id: str
+    item_id: str
+    category: str
+    existing_value: str
+    existing_quote: str | None = None
+    reply_quote: str
+    explanation: str
+    is_explicit_revision: bool = False
+
+
 class MergeReplyResponse(BaseModel):
     """Response returned by POST /api/merge-reply without mutating input items."""
 
     sentences: list[ReplySentence]
     proposed_updates: list[ProposedUpdate]
     rejected_updates: list[RejectedClaim] = Field(default_factory=list)
+    unanswered_questions: list[UnansweredQuestion] = Field(default_factory=list)
+    conflicting_information: list[ReplyConflict] = Field(default_factory=list)
     items: list[BriefItem]
+    mode: Literal["llm", "rules_fallback", "mock"] = "mock"
+    fallback_reason: str | None = None
 
 
 class HealthResponse(BaseModel):

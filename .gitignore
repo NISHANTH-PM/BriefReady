@@ -1,8 +1,6 @@
-# Submission documents and screenshots are local evidence, not application source.
-SubmissionDocs/
-verification_evidence/
-
-# Dependencies and build output
+BriefReady_Round1_Submission.docx
+BriefReady_Round1_Submission.pdf
+BriefReady_Problem_Statement.docx.pdf
 node_modules/
 dist/
 .vercel/
@@ -10,9 +8,7 @@ dist/
 
 # Secrets & environment
 *.env
-.env.*
 !.env.example
-!.env.*.example
 
 # Python / Virtualenvs / Test caches
 .venv/

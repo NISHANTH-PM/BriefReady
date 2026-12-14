@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef } from 'react';
-import { AlertTriangle, CheckCircle2, Edit3, FileText, Sparkles } from 'lucide-react';
+import { AlertTriangle, CheckCircle2, Edit3, FileText, RotateCw, Sparkles } from 'lucide-react';
 import { SAMPLE_INPUTS } from '../data/samples';
 import { findQuoteRange } from '../engine/verifier';
 import type { BriefItem, BriefStatus } from '../types/brief';
@@ -11,10 +11,12 @@ interface SourcePaneProps {
   activeItemId: string | null;
   hoveredItemId: string | null;
   errorMsg: string | null;
+  canRetry?: boolean;
+  canUseOfflineFallback?: boolean;
+  isLoading?: boolean;
   onChangeText: (text: string) => void;
   onBuildBrief: (text?: string) => void;
-  /** True while an analysis request is in flight, so the CTA cannot queue a second one. */
-  isBuilding?: boolean;
+  onUseOfflineFallback?: () => void;
   onSwitchToEdit: () => void;
   onSelectItem: (itemId: string) => void;
   onHoverItem: (itemId: string | null) => void;
@@ -33,9 +35,12 @@ export const SourcePane: React.FC<SourcePaneProps> = ({
   activeItemId,
   hoveredItemId,
   errorMsg,
+  canRetry = false,
+  canUseOfflineFallback = false,
+  isLoading = false,
   onChangeText,
   onBuildBrief,
-  isBuilding = false,
+  onUseOfflineFallback,
   onSwitchToEdit,
   onSelectItem,
   onHoverItem,
@@ -121,6 +126,7 @@ export const SourcePane: React.FC<SourcePaneProps> = ({
   }, [mode, sourceText, items]);
 
   const hasEvidenceConnection = Boolean(hoveredItemId || activeItemId);
+  const charCount = sourceText.length;
 
   return (
     <section
@@ -136,24 +142,34 @@ export const SourcePane: React.FC<SourcePaneProps> = ({
     >
       {/* Pane Header */}
       <div
-        className="px-4 py-3 border-b flex items-center justify-between gap-2 shrink-0"
+        className="px-4 py-3 border-b flex flex-wrap items-center justify-between gap-2 shrink-0"
         style={{
           backgroundColor: 'var(--bg-subtle)',
           borderColor: 'var(--border-subtle)',
         }}
       >
-        <div className="flex items-center gap-2">
-          <FileText className="w-4 h-4" style={{ color: 'var(--accent-indigo)' }} aria-hidden />
-          <h2 className="text-sm font-semibold" style={{ color: 'var(--ink-primary)' }}>
+        <div className="flex items-center gap-2 min-w-0">
+          <FileText className="w-4 h-4 shrink-0" style={{ color: 'var(--accent-indigo)' }} aria-hidden />
+          <h2 className="text-sm font-semibold truncate" style={{ color: 'var(--ink-primary)' }}>
             {mode === 'input' ? 'Paste Client Message' : 'Source Client Message'}
           </h2>
         </div>
 
-        {mode === 'analyzed' && (
+        {mode === 'input' ? (
+          <span
+            className="text-[11px] font-medium tabular-nums shrink-0"
+            style={{
+              color: charCount > 8000 ? 'var(--status-missing-fg)' : 'var(--ink-muted)',
+            }}
+          >
+            {charCount.toLocaleString()} / 8,000
+          </span>
+        ) : (
           <button
             type="button"
+            disabled={isLoading}
             onClick={onSwitchToEdit}
-            className="inline-flex items-center gap-1.5 text-xs font-semibold px-2.5 py-1 rounded-lg border cursor-pointer transition-colors"
+            className="inline-flex items-center gap-1.5 text-xs font-semibold px-2.5 py-1 rounded-lg border cursor-pointer transition-colors disabled:opacity-50 disabled:cursor-not-allowed shrink-0"
             style={{
               backgroundColor: 'var(--bg-surface)',
               borderColor: 'var(--border-strong)',
@@ -172,7 +188,7 @@ export const SourcePane: React.FC<SourcePaneProps> = ({
           {/* Sample Chips */}
           <div className="flex flex-wrap items-center gap-1.5 shrink-0">
             <span className="text-xs font-semibold mr-1" style={{ color: 'var(--ink-muted)' }}>
-              Samples:
+              1-click samples:
             </span>
             {SAMPLE_INPUTS.map((sample) => {
               const selected = sourceText.trim() === sample.text.trim();
@@ -180,8 +196,13 @@ export const SourcePane: React.FC<SourcePaneProps> = ({
                 <button
                   key={sample.id}
                   type="button"
-                  onClick={() => onChangeText(sample.text)}
-                  className="text-xs font-semibold px-2.5 py-1 rounded-lg border cursor-pointer transition-colors"
+                  disabled={isLoading}
+                  onClick={() => {
+                    onChangeText(sample.text);
+                    onBuildBrief(sample.text);
+                  }}
+                  title={sample.subtitle}
+                  className="text-xs font-semibold px-2.5 py-1 rounded-lg border cursor-pointer transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
                   style={{
                     backgroundColor: selected ? 'var(--accent-indigo-soft)' : 'var(--bg-subtle)',
                     borderColor: selected ? 'var(--accent-indigo)' : 'var(--border-strong)',
@@ -201,9 +222,10 @@ export const SourcePane: React.FC<SourcePaneProps> = ({
           <textarea
             id="client-request-textarea"
             value={sourceText}
+            disabled={isLoading}
             onChange={(e) => onChangeText(e.target.value)}
             placeholder='Paste a messy client chat, email, or DM here — e.g. "Build a modern website quickly. Needs to look clean and work on phones."'
-            className="flex-1 min-h-[220px] w-full rounded-xl border p-4 text-[15px] leading-relaxed resize-none"
+            className="flex-1 min-h-[220px] w-full rounded-xl border p-4 text-[15px] leading-relaxed resize-none disabled:opacity-70"
             style={{
               backgroundColor: 'var(--bg-canvas)',
               borderColor: errorMsg ? 'var(--status-missing-border)' : 'var(--border-strong)',
@@ -212,29 +234,64 @@ export const SourcePane: React.FC<SourcePaneProps> = ({
           />
 
           {errorMsg && (
-            <p
+            <div
               role="alert"
-              className="text-xs font-semibold px-3 py-2 rounded-lg border shrink-0"
+              className="text-xs px-3 py-2.5 rounded-lg border shrink-0 space-y-2"
               style={{
                 color: 'var(--status-missing-fg)',
                 backgroundColor: 'var(--status-missing-bg)',
                 borderColor: 'var(--status-missing-border)',
               }}
             >
-              {errorMsg}
-            </p>
+              <p className="font-semibold leading-relaxed">{errorMsg}</p>
+              {(canRetry || (canUseOfflineFallback && onUseOfflineFallback)) && (
+                <div className="flex flex-wrap items-center gap-2">
+                  {canRetry && (
+                    <button
+                      type="button"
+                      disabled={isLoading}
+                      onClick={() => onBuildBrief()}
+                      className="inline-flex items-center gap-1 text-xs font-semibold px-2.5 py-1 rounded-md border cursor-pointer"
+                      style={{
+                        backgroundColor: 'var(--bg-surface)',
+                        borderColor: 'var(--status-missing-border)',
+                        color: 'var(--ink-primary)',
+                      }}
+                    >
+                      <RotateCw className="w-3 h-3" aria-hidden />
+                      Retry
+                    </button>
+                  )}
+                  {canUseOfflineFallback && onUseOfflineFallback && (
+                    <button
+                      type="button"
+                      disabled={isLoading}
+                      onClick={onUseOfflineFallback}
+                      className="inline-flex items-center gap-1 text-xs font-medium px-2.5 py-1 rounded-md border cursor-pointer"
+                      style={{
+                        backgroundColor: 'transparent',
+                        borderColor: 'var(--border-strong)',
+                        color: 'var(--ink-secondary)',
+                      }}
+                    >
+                      Preview with offline rules (not AI-verified)
+                    </button>
+                  )}
+                </div>
+              )}
+            </div>
           )}
 
           {/* Primary CTA */}
           <button
             type="button"
+            disabled={isLoading}
             onClick={() => onBuildBrief()}
-            disabled={isBuilding}
             className="w-full inline-flex items-center justify-center gap-2 text-sm font-semibold px-5 py-3 rounded-xl text-white cursor-pointer transition-colors shrink-0 disabled:opacity-60 disabled:cursor-not-allowed"
             style={{ backgroundColor: 'var(--accent-indigo)' }}
           >
             <Sparkles className="w-4 h-4" aria-hidden />
-            {isBuilding ? 'Building brief…' : 'Build my brief'}
+            {isLoading ? 'Verifying with backend…' : 'Build my brief'}
           </button>
         </div>
       ) : (

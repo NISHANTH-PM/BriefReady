@@ -1,4 +1,4 @@
-"""Benchmark suite comparing BriefReady verification pipeline vs. a single-call LLM baseline."""
+"""Offline guardrail sanity benchmark comparing verification pipeline vs. simulated hallucinating mock."""
 
 from __future__ import annotations
 
@@ -192,7 +192,7 @@ def test_pipeline_vs_single_call_baseline_benchmark() -> None:
     )
 
     print(
-        f"\n[Benchmark 18 cases] "
+        f"\n[Offline Mock Sanity Check — 18 cases (NOT live LLM)] "
         f"Pipeline quote validity={pipeline_validity:.1f}% vs Baseline={baseline_validity:.1f}% | "
         f"Ungrounded Confirmed={ungrounded_rate:.1f}% | "
         f"Vague-term recall={vague_recall:.1f}% | "

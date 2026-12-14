@@ -6,6 +6,8 @@ export const SAMPLE_INPUTS: SampleInput[] = [
     title: 'Vague Website Chat',
     subtitle: 'Short WhatsApp-style ask full of subjective words',
     text: 'Hey! Can you build a modern website quickly? Needs to look clean and work on phones. Let me know cost.',
+    sampleReply:
+      'We need Home, Services, and Contact pages by November 15. Budget is $2,500, and our team will provide the copy and photos. Clean means minimal text with lots of whitespace like stripe.com.',
   },
   {
     id: 'agency-email',
@@ -22,11 +24,15 @@ We want it to feel premium and load fast on mobile. Can you share next steps soo
 Best,
 Maya Lin
 Operations Lead, Roast & Co.`,
+    sampleReply:
+      'Figma files arrive October 10. Pages should load under 1.8 seconds. Maya Lin approves the final site, and Recharge fees are separate from the $4,500 budget.',
   },
   {
     id: 'contradictory',
     title: 'Contradictory Request',
     subtitle: 'Tiny budget + tight deadline vs. enterprise feature list',
     text: 'We need a super simple 1-page MVP by Friday, with full custom e-commerce, multi-vendor dashboards, AI recommendations, and enterprise SSO. Budget is tight ($500 max) so keep it minimal.',
+    sampleReply:
+      'Not $500, make it $3,500 and let us target November 30 instead of Friday. Start with a 3-page landing site with checkout only, and Maya Lin will sign off on the final build.',
   },
 ];

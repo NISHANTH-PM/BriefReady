@@ -1,33 +1,8 @@
-import type {
-  AnalyzeResponse,
-  BriefItem as ApiBriefItem,
-  RejectedClaim,
-  ReplySentence,
-  TemporalRole,
-} from './api';
-
 export type BriefStatus = 'confirmed' | 'unclear' | 'missing';
 
 export type BackendLabel = 'Confirmed' | 'Unclear' | 'Missing';
 
-/** Where the brief data came from: the FastAPI backend, a built-in demo sample, or local heuristics. */
-export type ExtractorMode = 'backend-api' | 'mock-sample' | 'heuristic';
-
-/**
- * Classification for failures talking to the BriefReady API.
- *
- * `timeout` means this client stopped waiting at its own deadline; it does not prove the
- * server stopped processing. `aborted` means the caller explicitly cancelled the request.
- * Both are kept distinct from `network` (the request never reached / never answered) and
- * `http` (the server answered with an error status).
- */
-export type ApiErrorKind = 'timeout' | 'aborted' | 'network' | 'http' | 'invalid-response';
-
-export interface ApiFallbackInfo {
-  kind: ApiErrorKind;
-  message: string;
-  status?: number;
-}
+export type TemporalRole = 'commitment' | 'reference' | 'format' | 'historical' | 'other';
 
 export type BriefCategory =
   | 'Deliverables'
@@ -39,6 +14,37 @@ export type BriefCategory =
   | 'Missing Decisions';
 
 export type BlockerLevel = 'must-ask' | 'nice-to-ask';
+
+export type ExtractorMode =
+  | 'backend-llm'
+  | 'backend-rules-fallback'
+  | 'backend-mock'
+  | 'offline-fallback';
+
+export type ReplyMergeMode =
+  | 'backend-llm'
+  | 'backend-rules-fallback'
+  | 'backend-mock'
+  | 'offline-verifier';
+
+export interface BackendAnalyzeMeta {
+  mode: 'llm' | 'rules_fallback' | 'mock';
+  provider: string;
+  extractor_model: string;
+  checker_model: string;
+  fallback_reason?: string | null;
+  project_type?: string;
+}
+
+export interface BackendQuestionSnapshot {
+  id: string;
+  priority: 'must' | 'nice';
+  status: 'open' | 'answered' | 'dismissed';
+  text: string;
+  linked_item_id: string | null;
+  source_quote: string | null;
+  why?: string | null;
+}
 
 export interface BriefItem {
   id: string;
@@ -52,16 +58,7 @@ export interface BriefItem {
   edited_by_user: boolean;
   /** Backend category preserved for /api/merge-reply roundtrips */
   backend_category?: string;
-  /**
-   * Immutable original text returned by the backend for this item.
-   *
-   * `value` is the editable display value (and is overwritten by user edits and by accepted
-   * reply proposals), so the original source text is preserved here to keep /api/merge-reply
-   * requests grounded in real source evidence rather than a user-edited display string.
-   */
-  original_text?: string;
   detail_keys?: string[];
-  /** Backend temporal role preserved for /api/merge-reply roundtrips */
   temporal_role?: TemporalRole | null;
   /** Set to true when the deterministic verifier demotes an ungrounded quote */
   hallucination_caught?: boolean;
@@ -69,12 +66,18 @@ export interface BriefItem {
   rejected_quote?: string;
   /** Priority for the Client Questions tab */
   blocker_level?: BlockerLevel;
+  /** Linked backend question id */
+  question_id?: string;
   /** Suggested question to ask the client */
   question?: string;
+  /** Reason why question was asked */
+  question_why?: string | null;
   /** Checklist state for Deliverables Checklist tab */
   checked?: boolean;
   /** Reply quote that settled this item */
   reply_quote?: string;
+  /** Confidence score from verification pipeline */
+  confidence?: number;
 }
 
 export interface CaughtHallucination {
@@ -107,6 +110,11 @@ export interface BriefMetrics {
   readinessScore: number;
   confirmedItems: number;
   totalItems: number;
+  rejectedCount?: number;
+  retryRounds?: number;
+  contradictionCount?: number;
+  quoteVerificationRate?: number;
+  readinessBand?: string;
 }
 
 export interface BriefExtractionResult {
@@ -114,23 +122,9 @@ export interface BriefExtractionResult {
   verification: VerificationSummary;
   contradictions?: ContradictionItem[];
   metrics?: BriefMetrics;
+  questions?: BackendQuestionSnapshot[];
+  meta?: BackendAnalyzeMeta;
   extractorMode: ExtractorMode;
-  /**
-   * Present only when the backend call failed and a local fallback produced these
-   * results. The UI must surface this so offline data is never mistaken for API data.
-   */
-  fallback?: ApiFallbackInfo;
-  /**
-   * The complete, unmodified `/api/analyze` response when the backend call succeeded.
-   *
-   * This is the source of truth: `items`, `rejected_claims`, `questions`, `brief_fields`,
-   * `checklist`, `contradictions`, `metrics`, `messages`, `guidance`, `meta` and
-   * `project_type` are all preserved here and are never rebuilt from the flattened items.
-   *
-   * Absent whenever offline fallback data was used, so API data and fallback data stay
-   * distinguishable via `api`/`fallback` and the `extractorMode` provenance label.
-   */
-  api?: AnalyzeResponse;
 }
 
 export interface ReplyUpdateProposal {
@@ -143,77 +137,65 @@ export interface ReplyUpdateProposal {
   reply_quote: string;
   start_offset: number;
   end_offset: number;
-  /**
-   * Stable fingerprint of the complete client reply text this proposal was verified against.
-   *
-   * `reply_quote` is only the single sentence that settled the proposal, so two separate reply
-   * sessions can quote the identical sentence. The fingerprint keeps their history entries
-   * distinct while staying deterministic, so re-verifying the same reply stays idempotent.
-   */
-  reply_fingerprint?: string | null;
-  /** Backend temporal role carried through from the proposal (provenance only). */
   temporal_role?: TemporalRole | null;
-  /** Clarification question that this proposal answers, when the backend resolved one. */
   source_question_id?: string | null;
   verified: boolean;
   reason: string;
 }
 
-export interface MergeReplyResult {
-  proposed_updates: ReplyUpdateProposal[];
-  /** Rejected updates and their reasons, preserved so they are never silently discarded. */
-  rejected_updates: RejectedClaim[];
-  rejected_count: number;
-  /** Exact reply sentences the backend verified against (empty in offline fallback semantics). */
-  sentences: ReplySentence[];
-  /** Deep copy of the items the backend received and returned unchanged (never mutated). */
-  items: ApiBriefItem[];
-  mode: 'backend-api' | 'offline-verifier';
+export interface ReplySentenceItem {
+  text: string;
+  start_offset: number;
+  end_offset: number;
 }
 
-/**
- * A user's decision on a client-reply proposal.
- *
- * `pending` is a proposal still awaiting a decision — it must never be presented as an
- * accepted change. Note this is unrelated to a backend-rejected update (`RejectedClaim`),
- * which is a proposal the verifier refused to offer in the first place.
- */
-export type ChangeDecision = 'accepted' | 'rejected' | 'pending';
-
-/**
- * An immutable record of one client-reply proposal decision.
- *
- * Accepted entries capture the item's real previous value/status *before* the proposal was
- * applied. Original source evidence (`source_quote`) and client reply evidence (`reply_quote`)
- * are stored independently and are never collapsed into one another. Entries are snapshots:
- * editing the underlying brief item later must not mutate them.
- */
-export interface ChangeHistoryEntry {
-  /** Stable, deterministic id so the same decision is never recorded twice. */
-  id: string;
-  /** Related brief item id. */
-  item_id: string;
-  /** Requirement category (e.g. "Dates"). */
+export interface UnansweredQuestionItem {
+  item_id?: string | null;
+  question_id?: string | null;
   category: string;
-  /** Requirement label (e.g. "Deadline"). */
-  label: string;
-  /** Value before the change; null unless the change was actually applied (accepted). */
-  previous_value: string | null;
-  /** Status before the change; null unless the change was actually applied (accepted). */
-  previous_status: BriefStatus | null;
-  /** Value the proposal would set / did set; null when not applicable. */
-  proposed_value: string | null;
-  /** Status the proposal would produce / did produce; null when not applicable. */
-  proposed_status: BriefStatus | null;
-  /** Original source evidence for the item (immutable). */
-  source_quote: string | null;
-  /** Client reply evidence that settled the proposal. */
-  reply_quote: string | null;
-  decision: ChangeDecision;
-  /** Epoch ms of the decision; null while the proposal is still pending. */
-  decided_at: number | null;
-  /** Why a proposal was rejected, when a reason is available. */
-  reason: string | null;
+  question_text: string;
+  priority?: 'must' | 'nice';
+}
+
+export interface ReplyConflictItem {
+  id: string;
+  item_id: string;
+  category: string;
+  existing_value: string;
+  existing_quote: string | null;
+  reply_quote: string;
+  explanation: string;
+  is_explicit_revision?: boolean;
+}
+
+export interface ChangeLogEntry {
+  id: string;
+  item_id: string;
+  category: string;
+  previous_label: BriefStatus;
+  new_label: BriefStatus;
+  previous_value: string;
+  new_value: string;
+  reply_quote: string;
+  timestamp: number;
+}
+
+export interface MergeReplyResult {
+  sentences?: ReplySentenceItem[];
+  proposed_updates: ReplyUpdateProposal[];
+  unanswered_questions?: UnansweredQuestionItem[];
+  conflicting_information?: ReplyConflictItem[];
+  rejected_count: number;
+  rejected_updates?: Array<{
+    id: string;
+    category: string;
+    text: string;
+    quote: string | null;
+    error_codes: string[];
+    reason: string;
+  }>;
+  mode: ReplyMergeMode;
+  fallback_reason?: string | null;
 }
 
 export interface SampleInput {
@@ -221,9 +203,10 @@ export interface SampleInput {
   title: string;
   subtitle: string;
   text: string;
+  sampleReply?: string;
 }
 
-export type MessageTone = 'whatsapp' | 'email' | 'sms';
+export type MessageTone = 'whatsapp' | 'email';
 
 export type LoadingStage = 'idle' | 'extracting' | 'verifying' | 'done';
 

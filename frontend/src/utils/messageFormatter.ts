@@ -1,9 +1,8 @@
-import type { QuestionItem } from '../types/api';
 import type { BriefItem, MessageTone } from '../types/brief';
 
 /**
- * Generates a client-ready follow-up message in WhatsApp/Chat (3-5 short casual lines),
- * SMS (compact, no sign-off), or Email (subject line + structured recap + formal sign-off).
+ * Generates a client-ready follow-up message in either WhatsApp/Chat (3-5 short casual lines)
+ * or Email (subject line + structured recap + formal sign-off).
  * Follows: quick recap of Confirmed -> clarifying questions for Unclear -> missing blockers -> polite sign-off.
  */
 export function draftClientMessage(items: BriefItem[], tone: MessageTone): string {
@@ -45,20 +44,6 @@ export function draftClientMessage(items: BriefItem[], tone: MessageTone): strin
     return lines.join('\n\n');
   }
 
-  // SMS mode: single compact paragraph, no greeting/sign-off block.
-  if (tone === 'sms') {
-    const parts: string[] = [];
-    parts.push(`Hi! Noted on ${confirmedSummary}.`);
-    if (unclearQuestions.length > 0) {
-      parts.push(`Quick Q: ${unclearQuestions[0]}`);
-    }
-    if (missingQuestions.length > 0) {
-      parts.push(`Need: ${missingQuestions.slice(0, 2).join('; ')}`);
-    }
-    parts.push(`Thanks!`);
-    return parts.join(' ');
-  }
-
   // Email mode: Subject line + structured sections + formal sign-off
   const sections: string[] = [];
   sections.push('Subject: Quick follow-up to confirm your project brief & timeline');
@@ -97,42 +82,4 @@ export function draftClientMessage(items: BriefItem[], tone: MessageTone): strin
   sections.push('[Your Name]');
 
   return sections.join('\n');
-}
-
-/**
- * Filter questions down to the ones the user has selected.
- *
- * Selection is stored as `false` to deselect (matching the Round1 `questionChecks` contract), so
- * anything that is not explicitly `false` is treated as selected. Pure: returns a new array and
- * never mutates the input or the selection map.
- */
-export function selectQuestions<T extends { id: string }>(
-  questions: T[],
-  selections: Record<string, boolean>
-): T[] {
-  return questions.filter((question) => selections[question.id] !== false);
-}
-
-/**
- * Compose the client message from the client questions, in the active channel's tone.
- *
- * Only the supplied questions are included, so callers pass the already-selected subset — the
- * preview, copy and share all reflect exactly the questions the user kept. The question text is
- * the backend-derived content; nothing is re-worded or invented here.
- */
-export function buildQuestionMessage(
-  questions: Array<Pick<QuestionItem, 'text'>>,
-  tone: MessageTone
-): string {
-  const list = questions.map((question, index) => `${index + 1}. ${question.text}`).join('\n');
-
-  if (tone === 'email') {
-    return `Subject: A few questions before we start\n\nHi,\n\nThanks for the details. To build the right thing, could you confirm:\n\n${list}\n\nThanks,\n[Your name]`;
-  }
-
-  if (tone === 'sms') {
-    return `Hi! A few quick questions before we start:\n${list}\n\nThanks!`;
-  }
-
-  return `Hi, a few quick questions:\n${list}\n\nThanks!`;
 }

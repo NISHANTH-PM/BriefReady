@@ -1,25 +1,21 @@
-import { ApiError, DEFAULT_ANALYZE_TIMEOUT_MS, analyzeViaBackend } from '../api/briefApi';
-import { SAMPLE_INPUTS } from '../data/samples';
-import type { BriefExtractionResult, BriefItem } from '../types/brief';
-import { computeBriefMetrics, normalizeText, verifyBriefItems } from './verifier';
+import { analyzeViaBackend, ApiError } from '../api/briefApi';
+import type { BriefExtractionResult, BriefItem, ContradictionItem } from '../types/brief';
+import { computeBriefMetrics, verifyBriefItems } from './verifier';
 
 export class ExtractionError extends Error {
-  readonly code: 'EMPTY_INPUT' | 'RATE_LIMIT' | 'TIMEOUT' | 'API_REJECTED';
+  readonly code: 'EMPTY_INPUT' | 'TOO_LONG' | 'RATE_LIMIT' | 'TIMEOUT' | 'NETWORK' | 'SERVER' | 'CONFIG' | 'CANCELLED';
+  readonly canUseOfflineFallback: boolean;
 
-  constructor(code: 'EMPTY_INPUT' | 'RATE_LIMIT' | 'TIMEOUT' | 'API_REJECTED', message: string) {
+  constructor(
+    code: ExtractionError['code'],
+    message: string,
+    canUseOfflineFallback = false
+  ) {
     super(message);
     this.name = 'ExtractionError';
     this.code = code;
+    this.canUseOfflineFallback = canUseOfflineFallback;
   }
-}
-
-/**
- * Requests the API itself refused (bad payload, rate limit) must surface as errors:
- * serving offline results would answer a different question than the user asked.
- * Transport failures and server faults keep the offline fallback, labelled in the UI.
- */
-function isRejectedRequest(error: ApiError): boolean {
-  return error.kind === 'http' && (error.status === 400 || error.status === 429);
 }
 
 const VAGUE_TERMS_CATALOG: Array<{
@@ -84,348 +80,15 @@ const VAGUE_TERMS_CATALOG: Array<{
   },
 ];
 
-function buildVagueChatMock(): BriefItem[] {
-  return [
-    {
-      id: 'vc-1',
-      category: 'Deliverables',
-      label: 'Primary Deliverable',
-      value: 'Website build',
-      status: 'confirmed',
-      source_quote: 'website',
-      edited_by_user: false,
-      checked: false,
-    },
-    {
-      id: 'vc-2',
-      category: 'Constraints',
-      label: 'Device Support',
-      value: 'Responsive mobile-friendly layout ("work on phones")',
-      status: 'confirmed',
-      source_quote: 'work on phones',
-      edited_by_user: false,
-    },
-    {
-      id: 'vc-3',
-      category: 'Features',
-      label: 'Sitemap & Blog',
-      // Deliberate AI hallucination: this quote does NOT exist in the Vague Chat sample!
-      // The deterministic verifier will catch it and demote it to "missing".
-      value: '5-page marketing site with blog & contact form',
-      status: 'confirmed',
-      source_quote: '5-page marketing site with blog',
-      edited_by_user: false,
-      blocker_level: 'must-ask',
-      question: 'Which exact pages and sections do you need (e.g., Home, About, Services, Contact)?',
-    },
-    {
-      id: 'vc-4',
-      category: 'Vague Terms',
-      label: 'Design Style ("modern")',
-      value: '"modern" — aesthetic direction undefined',
-      status: 'unclear',
-      source_quote: 'modern',
-      edited_by_user: false,
-      blocker_level: 'nice-to-ask',
-      question: 'Could you share 2–3 websites you consider "modern" so we align on visual style?',
-    },
-    {
-      id: 'vc-5',
-      category: 'Vague Terms',
-      label: 'Delivery Speed ("quickly")',
-      value: '"quickly" — no target launch date specified',
-      status: 'unclear',
-      source_quote: 'quickly',
-      edited_by_user: false,
-      blocker_level: 'must-ask',
-      question: 'What exact target launch date or week does "quickly" mean for you?',
-    },
-    {
-      id: 'vc-6',
-      category: 'Vague Terms',
-      label: 'Layout Feel ("clean")',
-      value: '"clean" — subjective layout & content density',
-      status: 'unclear',
-      source_quote: 'clean',
-      edited_by_user: false,
-      blocker_level: 'nice-to-ask',
-      question: 'What does "clean" mean to you — minimal copy, bold typography, or structured cards?',
-    },
-    {
-      id: 'vc-7',
-      category: 'Missing Decisions',
-      label: 'Pages / Sitemap',
-      value: 'To be confirmed',
-      status: 'missing',
-      source_quote: '',
-      edited_by_user: false,
-      blocker_level: 'must-ask',
-      question: 'How many pages or sections should be included in the initial launch?',
-    },
-    {
-      id: 'vc-8',
-      category: 'Responsibilities',
-      label: 'Content & Copy Owner',
-      value: 'To be confirmed',
-      status: 'missing',
-      source_quote: '',
-      edited_by_user: false,
-      blocker_level: 'must-ask',
-      question: 'Who will provide the final copy, logo, and photos — your team or should we include copywriting?',
-    },
-    {
-      id: 'vc-9',
-      category: 'Dates',
-      label: 'Target Deadline',
-      value: 'To be confirmed',
-      status: 'missing',
-      source_quote: '',
-      edited_by_user: false,
-      blocker_level: 'must-ask',
-      question: 'What is your hard launch date, and when can you kick off?',
-    },
-    {
-      id: 'vc-10',
-      category: 'Constraints',
-      label: 'Budget Range',
-      value: 'To be confirmed',
-      status: 'missing',
-      source_quote: '',
-      edited_by_user: false,
-      blocker_level: 'must-ask',
-      question: 'Do you have a target budget range in mind so I can tailor the scope?',
-    },
-  ];
-}
-
-function buildAgencyEmailMock(): BriefItem[] {
-  return [
-    {
-      id: 'ae-1',
-      category: 'Deliverables',
-      label: 'Core Storefront',
-      value: '5-page Shopify storefront for Roast & Co.',
-      status: 'confirmed',
-      source_quote: '5-page Shopify storefront',
-      edited_by_user: false,
-      checked: false,
-    },
-    {
-      id: 'ae-2',
-      category: 'Features',
-      label: 'Subscription Flow',
-      value: 'Monthly coffee subscription flow',
-      status: 'confirmed',
-      source_quote: 'monthly subscription flow',
-      edited_by_user: false,
-      checked: false,
-    },
-    {
-      id: 'ae-3',
-      category: 'Deliverables',
-      label: 'About Page',
-      value: 'Dedicated About Us story page',
-      status: 'confirmed',
-      source_quote: 'About Us story page',
-      edited_by_user: false,
-      checked: false,
-    },
-    {
-      id: 'ae-4',
-      category: 'Dates',
-      label: 'Target Launch Date',
-      value: 'October 18 (before holiday market)',
-      status: 'confirmed',
-      source_quote: 'target launch is October 18',
-      edited_by_user: false,
-    },
-    {
-      id: 'ae-5',
-      category: 'Constraints',
-      label: 'Budget Cap',
-      value: 'Capped at $4,500',
-      status: 'confirmed',
-      source_quote: 'Budget is capped at $4,500',
-      edited_by_user: false,
-    },
-    {
-      id: 'ae-6',
-      category: 'Responsibilities',
-      label: 'Design & Photography Assets',
-      value: 'Client internal designer supplies Figma files & product photos by next Tuesday',
-      status: 'confirmed',
-      source_quote: 'internal designer will supply Figma files and product photos by next Tuesday',
-      edited_by_user: false,
-    },
-    {
-      id: 'ae-7',
-      category: 'Constraints',
-      label: 'Compliance Requirement',
-      // Deliberate AI hallucination: email never mentions SOC2!
-      value: 'SOC2 certified hosting & GDPR audit',
-      status: 'confirmed',
-      source_quote: 'SOC2 certified hosting',
-      edited_by_user: false,
-      blocker_level: 'nice-to-ask',
-      question: 'Are there any specific security, tax, or regional compliance requirements for checkout?',
-    },
-    {
-      id: 'ae-8',
-      category: 'Vague Terms',
-      label: 'Brand Feel ("premium")',
-      value: '"feel premium" — subjective visual & motion polish',
-      status: 'unclear',
-      source_quote: 'feel premium',
-      edited_by_user: false,
-      blocker_level: 'nice-to-ask',
-      question: 'Are there any motion/typography details in the Figma files that define the "premium" feel?',
-    },
-    {
-      id: 'ae-9',
-      category: 'Vague Terms',
-      label: 'Mobile Speed ("load fast")',
-      value: '"load fast on mobile" — no numeric LCP target defined',
-      status: 'unclear',
-      source_quote: 'load fast on mobile',
-      edited_by_user: false,
-      blocker_level: 'nice-to-ask',
-      question: 'Should we optimize product imagery for sub-2s mobile load times?',
-    },
-    {
-      id: 'ae-10',
-      category: 'Missing Decisions',
-      label: 'Shopify Plan & App Fees',
-      value: 'To be confirmed',
-      status: 'missing',
-      source_quote: '',
-      edited_by_user: false,
-      blocker_level: 'must-ask',
-      question: 'Will subscription app fees (e.g., Recharge/Skio) and Shopify plan costs be billed separately from the $4,500 build?',
-    },
-    {
-      id: 'ae-11',
-      category: 'Responsibilities',
-      label: 'Copywriting & Domain Access',
-      value: 'To be confirmed',
-      status: 'missing',
-      source_quote: '',
-      edited_by_user: false,
-      blocker_level: 'must-ask',
-      question: 'Who will provide the final copy for the 5 pages and DNS/Shopify store collaborator access?',
-    },
-  ];
-}
-
-function buildContradictoryMock(): BriefItem[] {
-  return [
-    {
-      id: 'cr-1',
-      category: 'Deliverables',
-      label: 'Initial Format',
-      value: '1-page MVP',
-      status: 'confirmed',
-      source_quote: '1-page MVP',
-      edited_by_user: false,
-      checked: false,
-    },
-    {
-      id: 'cr-2',
-      category: 'Dates',
-      label: 'Requested Deadline',
-      value: 'By Friday',
-      status: 'confirmed',
-      source_quote: 'by Friday',
-      edited_by_user: false,
-    },
-    {
-      id: 'cr-3',
-      category: 'Constraints',
-      label: 'Budget Cap',
-      value: '$500 maximum',
-      status: 'confirmed',
-      source_quote: '$500 max',
-      edited_by_user: false,
-    },
-    {
-      id: 'cr-4',
-      category: 'Features',
-      label: 'Requested Enterprise Scope',
-      value: 'Custom e-commerce, multi-vendor dashboards, AI recommendations, enterprise SSO',
-      status: 'confirmed',
-      source_quote: 'full custom e-commerce, multi-vendor dashboards, AI recommendations, and enterprise SSO',
-      edited_by_user: false,
-      checked: false,
-    },
-    {
-      id: 'cr-5',
-      category: 'Features',
-      label: 'Payment Gateway',
-      // Deliberate AI hallucination: Stripe is never mentioned in the message!
-      value: 'Stripe checkout integration',
-      status: 'confirmed',
-      source_quote: 'Stripe checkout integration',
-      edited_by_user: false,
-      blocker_level: 'must-ask',
-      question: 'Which payment processor (if any) is needed for Phase 1?',
-    },
-    {
-      id: 'cr-6',
-      category: 'Vague Terms',
-      label: 'Scope Conflict ("super simple")',
-      value: '"super simple" conflicts with multi-vendor + AI + SSO',
-      status: 'unclear',
-      source_quote: 'super simple',
-      edited_by_user: false,
-      blocker_level: 'must-ask',
-      question: 'The message asks for a "super simple 1-page MVP" alongside multi-vendor, AI, and SSO — which single core workflow should ship for $500 by Friday?',
-    },
-    {
-      id: 'cr-7',
-      category: 'Vague Terms',
-      label: 'Scope Conflict ("keep it minimal")',
-      value: '"keep it minimal" requires cutting Phase 2 features',
-      status: 'unclear',
-      source_quote: 'keep it minimal',
-      edited_by_user: false,
-      blocker_level: 'must-ask',
-      question: 'Can we defer multi-vendor dashboards, AI recommendations, and SSO to Phase 2?',
-    },
-    {
-      id: 'cr-8',
-      category: 'Missing Decisions',
-      label: 'Phase 1 Priority Cut',
-      value: 'To be confirmed',
-      status: 'missing',
-      source_quote: '',
-      edited_by_user: false,
-      blocker_level: 'must-ask',
-      question: 'If we must hit Friday and $500, should we build a waitlist/validation landing page first?',
-    },
-    {
-      id: 'cr-9',
-      category: 'Responsibilities',
-      label: 'Content & Product Data Owner',
-      value: 'To be confirmed',
-      status: 'missing',
-      source_quote: '',
-      edited_by_user: false,
-      blocker_level: 'nice-to-ask',
-      question: 'Who will supply product catalog data, branding, and hosting credentials?',
-    },
-  ];
-}
-
 /**
- * Deterministic heuristic extractor for arbitrary custom client messages
- * typed or pasted by judges/users. Never invents facts; every Confirmed or
- * Unclear item is anchored to an exact substring from `text`.
+ * Deterministic heuristic extractor used ONLY when the user explicitly requests
+ * an offline preview because the backend is unreachable. Never invents claims.
  */
 function extractHeuristic(text: string): BriefItem[] {
   const items: BriefItem[] = [];
   let idx = 1;
-  const nextId = () => `custom-${idx++}`;
+  const nextId = () => `offline-${idx++}`;
 
-  // 1. Detect concrete deliverables
   const deliverableMatch = text.match(
     /\b(\d+-page\s+)?(website|web\s*app|mobile\s*app|landing\s*page|storefront|shopify\s*site|portfolio|dashboard|mvp|app|redesign)\b/i
   );
@@ -454,7 +117,6 @@ function extractHeuristic(text: string): BriefItem[] {
     });
   }
 
-  // 2. Detect explicit budget / money
   const budgetMatch = text.match(/(\$[\d,]+(?:\s*(?:max|cap|budget|k))?|\b\d+k\s*budget\b)/i);
   if (budgetMatch) {
     items.push({
@@ -480,23 +142,40 @@ function extractHeuristic(text: string): BriefItem[] {
     });
   }
 
-  // 3. Detect explicit dates
-  const dateMatch = text.match(
-    /\b(by\s+(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday|next\s+week|end\s+of\s+month|(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\s+\d{1,2}))\b/i
+  const hardDateMatch = text.match(
+    /\b((?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?\s+\d{1,2}(?:,?\s+\d{4})?|\d{4}-\d{2}-\d{2})\b/i
   );
-  if (dateMatch) {
+  if (hardDateMatch) {
     items.push({
       id: nextId(),
       category: 'Dates',
       label: 'Target Timeline',
-      value: dateMatch[0].trim(),
+      value: hardDateMatch[0].trim(),
       status: 'confirmed',
-      source_quote: dateMatch[0].trim(),
+      source_quote: hardDateMatch[0].trim(),
+      temporal_role: 'commitment',
       edited_by_user: false,
     });
   }
 
-  // 4. Detect device / platform constraints
+  const relDateMatch = text.match(
+    /\b(by\s+(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday|next\s+week|end\s+of\s+(?:the\s+)?month)|next\s+(?:monday|tuesday|wednesday|thursday|friday))\b/i
+  );
+  if (relDateMatch && !hardDateMatch) {
+    items.push({
+      id: nextId(),
+      category: 'Dates',
+      label: 'Relative Date',
+      value: `"${relDateMatch[0].trim()}" — relative date without calendar date`,
+      status: 'unclear',
+      source_quote: relDateMatch[0].trim(),
+      temporal_role: 'commitment',
+      edited_by_user: false,
+      blocker_level: 'must-ask',
+      question: `What exact calendar date does "${relDateMatch[0].trim()}" refer to?`,
+    });
+  }
+
   const mobileMatch = text.match(/\b(work on phones|mobile[- ]friendly|responsive|ios|android)\b/i);
   if (mobileMatch) {
     items.push({
@@ -510,7 +189,6 @@ function extractHeuristic(text: string): BriefItem[] {
     });
   }
 
-  // 5. Scan for vague / subjective terms
   for (const term of VAGUE_TERMS_CATALOG) {
     const match = text.match(term.pattern);
     if (match) {
@@ -528,8 +206,7 @@ function extractHeuristic(text: string): BriefItem[] {
     }
   }
 
-  // 6. Always ensure unmentioned core brief pillars are locked to "To be confirmed"
-  if (!/\b(\d+\s*pages?|sitemap|home|about|contact|checkout|login)\b/i.test(text)) {
+  if (!/\b(\d+[-\s]*pages?|sitemap|home|about|contact|checkout|login)\b/i.test(text)) {
     items.push({
       id: nextId(),
       category: 'Missing Decisions',
@@ -557,7 +234,7 @@ function extractHeuristic(text: string): BriefItem[] {
     });
   }
 
-  if (!dateMatch) {
+  if (!hardDateMatch && !relDateMatch) {
     items.push({
       id: nextId(),
       category: 'Dates',
@@ -574,11 +251,34 @@ function extractHeuristic(text: string): BriefItem[] {
   return items;
 }
 
+function detectOfflineContradictions(text: string): ContradictionItem[] {
+  const contradictions: ContradictionItem[] = [];
+  const simplicity = text.match(/\b(?:simple|super simple|minimal|basic|1-page|single-page)\b/i);
+  const features = Array.from(
+    new Set(
+      (
+        text.match(
+          /\b(?:e-?commerce|multi-vendor|dashboards?|ai\s+recommendations?|sso|login|payments?|checkout|booking|analytics|live\s+chat)\b/gi
+        ) ?? []
+      ).map((m) => m.toLowerCase())
+    )
+  );
+  if (simplicity && features.length >= 3) {
+    contradictions.push({
+      id: 'offline-contradiction-scope',
+      type: 'scope_complexity_mismatch',
+      description: `Contradiction: request asks for "${simplicity[0]}" scope alongside complex features (${features.slice(0, 4).join(', ')}).`,
+      item_ids: [],
+      quotes: [simplicity[0], ...features.slice(0, 3)],
+    });
+  }
+  return contradictions;
+}
+
 /**
- * Synchronous real-time extractor for instant split-screen updates.
- * Runs the same deterministic `verifyBriefItems` referee with zero delay.
+ * Explicit offline deterministic rules preview (ONLY invoked when user chooses offline fallback).
  */
-export function extractBriefSync(text: string): BriefExtractionResult {
+export function extractBriefOfflinePreview(text: string): BriefExtractionResult {
   const trimmed = text.trim();
   if (!trimmed) {
     return {
@@ -589,98 +289,71 @@ export function extractBriefSync(text: string): BriefExtractionResult {
         hallucinationsCaught: 0,
         caughtItems: [],
       },
-      extractorMode: 'heuristic',
+      extractorMode: 'offline-fallback',
     };
   }
 
-  const normalizedInput = normalizeText(trimmed);
-  const sampleVague = normalizeText(SAMPLE_INPUTS[0].text);
-  const sampleEmail = normalizeText(SAMPLE_INPUTS[1].text);
-  const sampleContradictory = normalizeText(SAMPLE_INPUTS[2].text);
-
-  let rawItems: BriefItem[];
-  let extractorMode: 'mock-sample' | 'heuristic' = 'mock-sample';
-
-  if (normalizedInput === sampleVague) {
-    rawItems = buildVagueChatMock();
-  } else if (normalizedInput === sampleEmail) {
-    rawItems = buildAgencyEmailMock();
-  } else if (normalizedInput === sampleContradictory) {
-    rawItems = buildContradictoryMock();
-  } else {
-    extractorMode = 'heuristic';
-    rawItems = extractHeuristic(trimmed);
-  }
-
+  const rawItems = extractHeuristic(trimmed);
   const { items, verification } = verifyBriefItems(trimmed, rawItems);
   const metrics = computeBriefMetrics(items, verification);
+  const contradictions = detectOfflineContradictions(trimmed);
 
   return {
     items,
     verification,
+    contradictions,
     metrics,
-    extractorMode,
+    extractorMode: 'offline-fallback',
   };
 }
 
 /**
- * Public async extractor interface.
- * Calls POST /api/analyze and falls back to the offline deterministic verifier when the
- * backend is unreachable. The fallback is never silent: the returned result carries
- * `fallback` so the UI can label the data as locally verified.
+ * Primary extractor: always calls the real FastAPI backend (`/api/analyze`).
+ * Surfaces explicit, honest errors instead of silently falling back to regex.
  */
 export async function extractBrief(
   text: string,
-  signal?: AbortSignal
+  options?: { signal?: AbortSignal }
 ): Promise<BriefExtractionResult> {
   const trimmed = text.trim();
   if (!trimmed) {
     throw new ExtractionError(
       'EMPTY_INPUT',
-      'Paste a client message or pick a sample prompt before building your brief.'
+      'Paste a client message or pick a sample prompt before building your brief.',
+      false
     );
   }
-
-  // Simulate realistic error paths if triggered for testing/demo
-  if (trimmed === '/error-rate-limit') {
+  if (trimmed.length > 8000) {
     throw new ExtractionError(
-      'RATE_LIMIT',
-      'Extractor rate limit reached (429). Please wait a few seconds and try again.'
-    );
-  }
-  if (trimmed === '/error-timeout') {
-    throw new ExtractionError(
-      'TIMEOUT',
-      `Extractor timed out after ${Math.round(DEFAULT_ANALYZE_TIMEOUT_MS / 1000)}s. Your draft text is safe — please retry.`
+      'TOO_LONG',
+      `Client message is ${trimmed.length.toLocaleString()} characters (maximum is 8,000). Please shorten or split the message.`,
+      false
     );
   }
 
   try {
-    return await analyzeViaBackend(trimmed, DEFAULT_ANALYZE_TIMEOUT_MS, signal);
-  } catch (error) {
-    if (error instanceof ApiError && isRejectedRequest(error)) {
-      throw new ExtractionError(error.status === 429 ? 'RATE_LIMIT' : 'API_REJECTED', error.message);
+    return await analyzeViaBackend(trimmed, { signal: options?.signal });
+  } catch (err) {
+    if (err instanceof ApiError) {
+      const codeMap: Record<ApiError['code'], ExtractionError['code']> = {
+        VALIDATION: 'EMPTY_INPUT',
+        RATE_LIMIT: 'RATE_LIMIT',
+        CONFIG_ERROR: 'CONFIG',
+        SERVER_ERROR: 'SERVER',
+        TIMEOUT: 'TIMEOUT',
+        NETWORK_ERROR: 'NETWORK',
+        CANCELLED: 'CANCELLED',
+      };
+      throw new ExtractionError(
+        codeMap[err.code],
+        err.message,
+        err.canUseOfflineFallback
+      );
     }
-
-    // A caller cancellation is not a backend failure: do not run the offline verifier and
-    // pretend the analysis completed.
-    if (error instanceof ApiError && error.kind === 'aborted') {
-      throw error;
-    }
-
-    const fallback = extractBriefSync(trimmed);
-    const apiError =
-      error instanceof ApiError
-        ? error
-        : new ApiError('network', 'The API call failed unexpectedly.');
-
-    return {
-      ...fallback,
-      fallback: {
-        kind: apiError.kind,
-        message: apiError.message,
-        status: apiError.status,
-      },
-    };
+    throw new ExtractionError(
+      'SERVER',
+      'Unexpected error communicating with the verification server. Please retry.',
+      true
+    );
   }
 }

@@ -14,22 +14,70 @@ from app.validators import _normalize_number, has_explicit_calendar_date, is_dea
 
 DATA_DIR = Path(__file__).resolve().parent.parent / "data"
 
-_SIMPLICITY_RX = re.compile(r"\b(?:simple|minimal|basic|1-page|single-page|one-page)\b", re.IGNORECASE)
-_TIGHT_DEADLINE_RX = re.compile(
-    r"\b(?:tomorrow|today|asap|urgent|this\s+week|next\s+week|in\s+[1-5]\s+days?|"
-    r"48\s+hours?|72\s+hours?|few\s+days|jaldi)\b",
+_SIMPLICITY_RX = re.compile(
+    r"\b(?:simple|minimal|basic|1-page|single-page|one-page|barebones|bare-bones)\b",
     re.IGNORECASE,
 )
+_TIGHT_DEADLINE_RX = re.compile(
+    r"\b(?:tomorrow|today|tonight|asap|urgent|this\s+week|next\s+week|in\s+[1-5]\s+days?|"
+    r"48\s+hours?|72\s+hours?|24\s+hours?|few\s+days|jaldi|"
+    r"by\s+(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday))\b",
+    re.IGNORECASE,
+)
+_SHORT_DELIVERY_RX = re.compile(
+    r"\b(?:tomorrow|today|tonight|24\s+hours?|48\s+hours?|72\s+hours?|"
+    r"(?:in|within)\s+[1-5]\s+days?|[1-5]\s+days?|"
+    r"(?:in\s+)?(?:a\s+)?(?:few|couple(?:\s+of)?)\s+days?|"
+    r"by\s+(?:this\s+)?(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday)|"
+    r"by\s+end\s+of\s+(?:the\s+)?week|this\s+week)\b",
+    re.IGNORECASE,
+)
+_NON_DELIVERY_TIMELINE_CTX_RX = re.compile(
+    r"\b(?:send|supply|provide|share|upload|email|draft|first\s+draft|wireframes?|mockups?|"
+    r"feedback|review|call|meeting|demo|reply|get\s+back|respond|assets?|logo|photos?|copy)\b",
+    re.IGNORECASE,
+)
+_PAST_DURATION_AFTER_RX = re.compile(r"^\s*(?:ago|earlier|before|prior)\b", re.IGNORECASE)
 _URGENT_RX = re.compile(r"\b(?:asap|urgent|immediately|today|tomorrow|jaldi|right\s+away)\b", re.IGNORECASE)
 _NO_RUSH_RX = re.compile(
     r"\b(?:no\s+rush|no\s+hurry|whenever|take\s+your\s+time|not\s+urgent|flexible\s+timeline)\b",
     re.IGNORECASE,
 )
 _FEATURE_SCAN_RX = re.compile(
-    r"\b(?:subscriptions?|login|auth(?:entication)?|payments?|checkout|blog|contact\s+form|"
-    r"online\s+ordering|booking|dashboard|admin\s+(?:panel|portal)|gallery|search|"
-    r"newsletter|e-?commerce|role-based\s+access|multi-language|crm|analytics|"
-    r"calendar\s+sync|live\s+chat|inventory|notifications?)\b",
+    r"\b(?:subscriptions?|login|auth(?:entication)?|(?:enterprise\s+)?sso|single\s+sign-?on|"
+    r"payments?|payment\s+gateway|checkout|blog|contact\s+form|online\s+ordering|booking|dashboards?|"
+    r"admin\s+(?:panel|portal)|gallery|search|newsletter|e-?commerce|multi-vendor|marketplace|"
+    r"ai\s+recommendations?|role-based\s+access|rbac|multi-language|crm|analytics|"
+    r"calendar\s+sync|live\s+chat|inventory|notifications?|user\s+profiles?|user\s+management|"
+    r"cms|reporting|two-factor|2fa|audit\s+logs?|webhooks?|billing|invoicing|erp|"
+    r"api\s+integrations?|real-?time\s+sync)\b",
+    re.IGNORECASE,
+)
+_LIGHTWEIGHT_FEATURE_RX = re.compile(
+    r"^(?:blog|contact\s+form|gallery|newsletter|search)$",
+    re.IGNORECASE,
+)
+_PAGES_COUNT_SCAN_RX = re.compile(
+    r"\b(\d+|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|"
+    r"fifteen|twenty|thirty|single)[-\s]+(?:pages?|screens?)\b",
+    re.IGNORECASE,
+)
+_WRITTEN_COUNT_MAP = {
+    "one": 1, "single": 1, "two": 2, "three": 3, "four": 4, "five": 5,
+    "six": 6, "seven": 7, "eight": 8, "nine": 9, "ten": 10,
+    "eleven": 11, "twelve": 12, "fifteen": 15, "twenty": 20, "thirty": 30,
+}
+_NON_CONFLICT_BUDGET_CTX_RX = re.compile(
+    r"\b(?:per\s+month|monthly|annual(?:ly)?|hosting|app\s+fee|subscription|last\s+year|"
+    r"previous(?:ly)?|old\s+site|spent\s+earlier|phase\s*[123]|retainer|maintenance)\b|/(?:mo|month|yr|year)\b",
+    re.IGNORECASE,
+)
+_PHASED_DATE_CTX_RX = re.compile(
+    r"\b(?:phase\s*[123]|milestone|draft|beta|kickoff|review|last\s+year|previous(?:ly)?)\b",
+    re.IGNORECASE,
+)
+_CURRENCY_UNIT_RX = re.compile(
+    r"(\$|₹|€|£|\bUSD\b|\bINR\b|\bRs\.?\b|\bEUR\b|\bGBP\b|\bdollars?\b|\brupees?\b)",
     re.IGNORECASE,
 )
 _NUMBER_RX = re.compile(
@@ -371,30 +419,109 @@ def _item_matches_taxonomy(
     return item.category.lower() in aliases
 
 
+def _extract_max_page_count(clean_text: str) -> tuple[int, str | None]:
+    """Return the highest multi-page/screen count found in clean_text and its quote."""
+    max_pages = 0
+    best_quote: str | None = None
+    for match in _PAGES_COUNT_SCAN_RX.finditer(clean_text):
+        raw_num = match.group(1).lower()
+        val = int(raw_num) if raw_num.isdigit() else _WRITTEN_COUNT_MAP.get(raw_num, 0)
+        if val > max_pages:
+            max_pages = val
+            best_quote = match.group(0)
+    return max_pages, best_quote
+
+
+def _find_short_delivery_deadlines(clean_text: str) -> list[str]:
+    """Find short delivery deadlines while ignoring content-handoff/draft/past-duration contexts."""
+    hits: list[str] = []
+    for match in _SHORT_DELIVERY_RX.finditer(clean_text):
+        after = clean_text[match.end() : min(len(clean_text), match.end() + 20)]
+        if _PAST_DURATION_AFTER_RX.match(after):
+            continue
+        sent_start = max(
+            clean_text.rfind(".", 0, match.start()),
+            clean_text.rfind("!", 0, match.start()),
+            clean_text.rfind("?", 0, match.start()),
+            clean_text.rfind("\n", 0, match.start()),
+        ) + 1
+        prefix = clean_text[max(sent_start, match.start() - 50) : match.start()]
+        if _NON_DELIVERY_TIMELINE_CTX_RX.search(prefix):
+            continue
+        hits.append(match.group(0))
+    return hits
+
+
+def _budget_currency_code(text: str) -> str | None:
+    """Extract canonical currency code from quote/text if present."""
+    match = _CURRENCY_UNIT_RX.search(text)
+    if not match:
+        return None
+    tok = match.group(1).lower()
+    if tok in {"$", "usd", "dollar", "dollars"}:
+        return "USD"
+    if tok in {"₹", "inr", "rs", "rs.", "rupee", "rupees"}:
+        return "INR"
+    if tok in {"€", "eur"}:
+        return "EUR"
+    if tok in {"£", "gbp"}:
+        return "GBP"
+    return None
+
+
+def _item_context_window(item: BriefItem, clean_text: str, radius: int = 42) -> str:
+    if item.start_offset is not None and item.end_offset is not None:
+        return clean_text[max(0, item.start_offset - radius) : min(len(clean_text), item.end_offset + radius)]
+    return item.quote or ""
+
+
 def _detect_contradictions(items: list[BriefItem], clean_text: str) -> list[ContradictionFlag]:
     contradictions: list[ContradictionFlag] = []
 
-    # 1. Simplicity claim combined with >= 5 features (and optional tight deadline).
     simplicity_matches = list(_SIMPLICITY_RX.finditer(clean_text))
-    feature_items = [i for i in items if i.category.lower() in {"feature", "features"} or "features" in i.detail_keys]
-    distinct_features = {m.group(0).lower() for m in _FEATURE_SCAN_RX.finditer(clean_text)}
+    feature_items = [
+        i for i in items if i.category.lower() in {"feature", "features"} or "features" in i.detail_keys
+    ]
+    scope_items = [
+        i for i in items if i.category.lower() in {"scope", "page", "pages"} or "pages" in i.detail_keys
+    ]
+    distinct_feature_matches = list(_FEATURE_SCAN_RX.finditer(clean_text))
+    distinct_features = list(dict.fromkeys(m.group(0).lower() for m in distinct_feature_matches))
+    feature_quotes_from_scan = list(dict.fromkeys(m.group(0) for m in distinct_feature_matches))
+    complex_features = [f for f in distinct_features if not _LIGHTWEIGHT_FEATURE_RX.match(f)]
+    complex_item_count = sum(
+        1 for i in feature_items if not _LIGHTWEIGHT_FEATURE_RX.match((i.quote or "").strip())
+    )
     feature_count = max(len(feature_items), len(distinct_features))
+    complex_feature_count = max(complex_item_count, len(complex_features))
+    max_pages, page_quote = _extract_max_page_count(clean_text)
     tight_deadline = _TIGHT_DEADLINE_RX.search(clean_text)
 
-    if simplicity_matches and feature_count >= 5:
+    feature_quotes = [i.quote for i in feature_items if i.quote] or feature_quotes_from_scan
+    scope_summary_parts: list[str] = []
+    if max_pages >= 2:
+        scope_summary_parts.append(f"{max_pages} pages/screens")
+    if feature_count > 0:
+        sample = ", ".join(distinct_features[:3])
+        scope_summary_parts.append(f"{feature_count} features ({sample})")
+    scope_summary = " and ".join(scope_summary_parts) or "extensive multi-feature scope"
+
+    # 1. Scope-vs-simplicity mismatch (keep first for downstream consumers).
+    if simplicity_matches and (feature_count >= 5 or complex_feature_count >= 3):
         simplicity_quote = simplicity_matches[0].group(0)
         involved_ids = [i.id for i in feature_items]
-        quotes = [simplicity_quote] + [i.quote for i in feature_items if i.quote][:3]
+        quotes = [simplicity_quote] + feature_quotes[:3]
         if tight_deadline:
             desc = (
-                f'Contradiction: client requested "{simplicity_quote}" scope alongside '
-                f"{feature_count} features and a tight deadline (\"{tight_deadline.group(0)}\")."
+                f'Requested "{simplicity_quote}" scope conflicts with {feature_count} features '
+                f'({", ".join(distinct_features[:4])}) and a tight deadline ("{tight_deadline.group(0)}") — '
+                "a minimal single-pass build cannot realistically deliver all of these."
             )
             quotes.append(tight_deadline.group(0))
         else:
             desc = (
-                f'Contradiction: client requested "{simplicity_quote}" scope alongside '
-                f"{feature_count} distinct features."
+                f'Requested "{simplicity_quote}" scope conflicts with {feature_count} complex/distinct features '
+                f'({", ".join(distinct_features[:4])}) — these require non-trivial architecture and QA.'
             )
         contradictions.append(
             ContradictionFlag(
@@ -406,30 +533,97 @@ def _detect_contradictions(items: list[BriefItem], clean_text: str) -> list[Cont
             )
         )
 
-    # 2. Conflicting budgets (handles 20k, 3 lakh, etc.).
+    # 2. Timeline-vs-scope conflict (works even when "simple" is NOT stated).
+    short_deadlines = _find_short_delivery_deadlines(clean_text)
+    extensive_scope = (
+        complex_feature_count >= 3
+        or feature_count >= 4
+        or max_pages >= 8
+        or (max_pages >= 5 and feature_count >= 2)
+    )
+    if short_deadlines and extensive_scope:
+        deadline_quote = short_deadlines[0]
+        short_deadline_items = [
+            i
+            for i in items
+            if i.quote
+            and any(sd.lower() in i.quote.lower() or i.quote.lower() in sd.lower() for sd in short_deadlines)
+        ]
+        involved_ids = list(
+            dict.fromkeys([i.id for i in short_deadline_items] + [i.id for i in scope_items] + [i.id for i in feature_items])
+        )
+        quotes = [deadline_quote]
+        if page_quote:
+            quotes.append(page_quote)
+        quotes.extend(feature_quotes[:3])
+        contradictions.append(
+            ContradictionFlag(
+                id="contradiction-timeline-scope",
+                type="timeline_vs_scope",
+                description=(
+                    f'Short delivery deadline ("{deadline_quote}") conflicts with extensive scope '
+                    f"({scope_summary}) — completing implementation, integration, and QA in that window is unrealistic."
+                ),
+                item_ids=involved_ids,
+                quotes=list(dict.fromkeys(q for q in quotes if q)),
+            )
+        )
+
+    # 3. Conflicting budgets (avoids false alarms on recurring/historical/phased spend) + budget-vs-scope check.
     budget_items = [i for i in items if i.category.lower() == "budget" and i.quote]
     budget_values: list[tuple[str, BriefItem]] = []
     for item in budget_items:
-        nums = _NUMBER_RX.findall(item.quote or "")
+        quote = item.quote or ""
+        ctx = _item_context_window(item, clean_text, radius=42)
+        if _NON_CONFLICT_BUDGET_CTX_RX.search(ctx):
+            continue
+        nums = _NUMBER_RX.findall(quote)
         if nums:
             budget_values.append((_normalize_number(nums[0]), item))
+
     if len({val for val, _ in budget_values}) > 1:
         for _, item in budget_values:
             item.label = "Unclear"
             item.downgraded = True
             item.confidence = 0.45
             item.reason = "Conflicting budget figures found in the request."
+        q_pair = " vs. ".join(f'"{item.quote}"' for _, item in budget_values[:2] if item.quote)
         contradictions.append(
             ContradictionFlag(
                 id="contradiction-budget",
                 type="conflicting_budget",
-                description="Multiple differing budget figures were stated in the same request.",
+                description=f"Multiple differing build budgets ({q_pair}) were stated and cannot both apply — confirm the single approved cap.",
                 item_ids=[item.id for _, item in budget_values],
                 quotes=[item.quote for _, item in budget_values if item.quote],
             )
         )
+    elif len(budget_values) == 1 and (complex_feature_count >= 4 or max_pages >= 8):
+        val_str, b_item = budget_values[0]
+        currency = _budget_currency_code(b_item.quote or b_item.text)
+        try:
+            amount = float(val_str)
+        except ValueError:
+            amount = 0.0
+        too_low = (
+            (currency in {"USD", "EUR", "GBP"} and 0 < amount < 600)
+            or (currency == "INR" and 0 < amount < 25000)
+        )
+        if too_low and b_item.quote:
+            b_quotes = [b_item.quote] + ([page_quote] if page_quote else []) + feature_quotes[:3]
+            contradictions.append(
+                ContradictionFlag(
+                    id="contradiction-budget-scope",
+                    type="budget_vs_scope",
+                    description=(
+                        f'Stated budget ("{b_item.quote}") conflicts with extensive requested scope '
+                        f"({scope_summary}) — the cap is unlikely to cover full build and integration."
+                    ),
+                    item_ids=list(dict.fromkeys([b_item.id] + [i.id for i in feature_items] + [i.id for i in scope_items])),
+                    quotes=list(dict.fromkeys(q for q in b_quotes if q)),
+                )
+            )
 
-    # 3. Conflicting deadlines (commitments with explicit dates only).
+    # 4. Conflicting deadlines (commitments with explicit dates only; ignore phased/milestone dates).
     deadline_items = [
         i
         for i in items
@@ -437,6 +631,9 @@ def _detect_contradictions(items: list[BriefItem], clean_text: str) -> list[Cont
     ]
     deadline_values: list[tuple[str, BriefItem]] = []
     for item in deadline_items:
+        ctx = _item_context_window(item, clean_text, radius=42)
+        if _PHASED_DATE_CTX_RX.search(ctx):
+            continue
         m = _MONTH_DAY_RX.search(item.quote or "")
         if m:
             deadline_values.append((m.group(0).lower(), item))
@@ -446,17 +643,18 @@ def _detect_contradictions(items: list[BriefItem], clean_text: str) -> list[Cont
             item.downgraded = True
             item.confidence = 0.45
             item.reason = "Conflicting deadline dates found in the request."
+        d_pair = " vs. ".join(f'"{item.quote}"' for _, item in deadline_values[:2] if item.quote)
         contradictions.append(
             ContradictionFlag(
                 id="contradiction-deadline",
                 type="conflicting_deadline",
-                description="Multiple differing target dates were stated in the same request.",
+                description=f"Multiple differing target dates ({d_pair}) create an ambiguous deadline — confirm the exact final delivery date.",
                 item_ids=[item.id for _, item in deadline_values],
                 quotes=[item.quote for _, item in deadline_values if item.quote],
             )
         )
 
-    # 4. ASAP / urgent + no rush contradiction.
+    # 5. ASAP / urgent + no rush contradiction.
     urgent_match = _URGENT_RX.search(clean_text)
     no_rush_match = _NO_RUSH_RX.search(clean_text)
     if urgent_match and no_rush_match:
@@ -471,22 +669,27 @@ def _detect_contradictions(items: list[BriefItem], clean_text: str) -> list[Cont
                 id="contradiction-timeline-urgency",
                 type="conflicting_timeline_urgency",
                 description=(
-                    f'Contradiction: request states both "{urgent_match.group(0)}" '
-                    f'and "{no_rush_match.group(0)}".'
+                    f'Request states both urgent delivery ("{urgent_match.group(0)}") and '
+                    f'a relaxed timeline ("{no_rush_match.group(0)}"), which conflict on schedule priority.'
                 ),
                 item_ids=[i.id for i in deadline_items],
                 quotes=[urgent_match.group(0), no_rush_match.group(0)],
             )
         )
 
-    # 5. Conflicting confirmed platforms (unless integration/migration/headless is mentioned).
-    monolithic_platforms = {"shopify", "wordpress", "wix", "webflow", "squarespace"}
+    # 6. Conflicting confirmed platforms (unless integration/migration/headless/historical is mentioned).
+    monolithic_platforms = {"shopify", "wordpress", "wix", "webflow", "squarespace", "framer"}
+    _historical_platform_ctx_rx = re.compile(
+        r"\b(?:last\s+site|old\s+site|previous(?:ly)?|ran\s+our\s+last|former(?:ly)?|used\s+to|existing)\b",
+        re.IGNORECASE,
+    )
     platform_items = [
         i
         for i in items
         if i.category.lower() == "platform"
         and i.label == "Confirmed"
         and (i.quote or "").strip().lower() in monolithic_platforms
+        and not _historical_platform_ctx_rx.search(_item_context_window(i, clean_text, radius=42))
     ]
     platform_names = {(i.quote or "").strip().lower(): i for i in platform_items}
     if len(platform_names) > 1 and not re.search(
@@ -497,11 +700,12 @@ def _detect_contradictions(items: list[BriefItem], clean_text: str) -> list[Cont
             item.downgraded = True
             item.confidence = 0.45
             item.reason = "Multiple platforms mentioned without clarifying which is primary."
+        p_pair = " vs. ".join(f'"{i.quote}"' for i in platform_items[:2] if i.quote)
         contradictions.append(
             ContradictionFlag(
                 id="contradiction-platform",
                 type="conflicting_platform",
-                description="Multiple conflicting platforms were named without integration context.",
+                description=f"Multiple standalone platforms ({p_pair}) were named without migration or integration context — confirm which primary platform to use.",
                 item_ids=[i.id for i in platform_items],
                 quotes=[i.quote for i in platform_items if i.quote],
             )

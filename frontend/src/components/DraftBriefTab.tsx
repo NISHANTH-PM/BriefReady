@@ -1,37 +1,12 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Check, ChevronDown, ChevronUp, Edit2, Lock, Quote } from 'lucide-react';
-import { mapBackendBriefFields } from '../api/backendView';
+import { AlertTriangle, Check, ChevronDown, ChevronUp, Edit2, Lock, Quote, Reply } from 'lucide-react';
 import { normalizeText } from '../engine/verifier';
-import type { AnalyzeResponse, BriefField, QuestionItem } from '../types/api';
-import type { BriefCategory, BriefItem, BriefStatus, ChangeHistoryEntry } from '../types/brief';
-import type { AcceptedChangesOverlay, BriefFieldOverlay } from '../utils/acceptedChanges';
-import { ChangeHistory } from './ChangeHistory';
-import { ContradictionReview } from './ContradictionReview';
+import type { BriefCategory, BriefItem, BriefStatus, ContradictionItem } from '../types/brief';
 import { StatusBadge } from './StatusBadge';
 
 interface DraftBriefTabProps {
   items: BriefItem[];
-  /** Backend-computed brief fields; when present they are the source of truth. */
-  briefFields?: Record<string, BriefField> | null;
-  /**
-   * Read-only overlay describing accepted reply decisions. The backend field values are never
-   * mutated; this only changes presentation and provenance for unambiguous local updates.
-   */
-  analysisOverlay?: AcceptedChangesOverlay | null;
-  /** Backend contradictions; null when no backend response exists (offline/demo). */
-  backendContradictions?: AnalyzeResponse['contradictions'] | null;
-  /** Backend verified items, used to resolve each contradiction's conflicting sides. */
-  backendItems?: AnalyzeResponse['items'] | null;
-  /** Backend questions, used to resolve linked clarification questions. */
-  backendQuestions?: QuestionItem[] | null;
-  /** Local per-contradiction reviewed acknowledgements (never mutates backend data). */
-  contradictionReviews?: Record<string, boolean>;
-  onToggleContradictionReview?: (id: string) => void;
-  onOpenContradictionQuestion?: (questionId: string) => void;
-  /** Client-reply proposal decision history for the current analysis. */
-  changeHistory?: ChangeHistoryEntry[];
-  /** Reopen the reply merger for proposals still awaiting a decision. */
-  onOpenReplyMerger?: () => void;
+  contradictions?: ContradictionItem[];
   statusFilter: 'all' | BriefStatus;
   activeItemId: string | null;
   hoveredItemId: string | null;
@@ -91,18 +66,42 @@ const ParaphraseDiffText: React.FC<{ value: string; sourceQuote: string }> = ({
   );
 };
 
+function formatContradictionType(rawType: string): string {
+  const normalized = rawType.trim().toLowerCase();
+  if (normalized === 'scope_complexity_mismatch' || normalized === 'scope_vs_simplicity') {
+    return 'Scope vs. Simplicity';
+  }
+  if (normalized === 'timeline_vs_scope' || normalized === 'deadline_vs_scope') {
+    return 'Timeline vs. Scope';
+  }
+  if (normalized === 'budget_vs_scope' || normalized === 'budget_conflict') {
+    return 'Budget vs. Scope';
+  }
+  if (normalized === 'platform_conflict') {
+    return 'Platform Conflict';
+  }
+  if (normalized === 'date_conflict' || normalized === 'deadline_conflict') {
+    return 'Timeline Conflict';
+  }
+  return rawType.replace(/[_-]+/g, ' ').replace(/\b\w/g, (ch) => ch.toUpperCase());
+}
+
+function getItemContradictions(item: BriefItem, contradictions: ContradictionItem[]): ContradictionItem[] {
+  if (contradictions.length === 0) return [];
+  const itemQuoteNorm = normalizeText(item.source_quote || '');
+  return contradictions.filter((c) => {
+    if (c.item_ids && c.item_ids.includes(item.id)) return true;
+    if (!itemQuoteNorm || !c.quotes || c.quotes.length === 0) return false;
+    return c.quotes.some((q) => {
+      const qNorm = normalizeText(q);
+      return qNorm && (itemQuoteNorm.includes(qNorm) || qNorm.includes(itemQuoteNorm));
+    });
+  });
+}
+
 export const DraftBriefTab: React.FC<DraftBriefTabProps> = ({
   items,
-  briefFields,
-  analysisOverlay = null,
-  backendContradictions = null,
-  backendItems = null,
-  backendQuestions = null,
-  contradictionReviews = {},
-  onToggleContradictionReview,
-  onOpenContradictionQuestion,
-  changeHistory = [],
-  onOpenReplyMerger,
+  contradictions = [],
   statusFilter,
   activeItemId,
   hoveredItemId,
@@ -116,42 +115,6 @@ export const DraftBriefTab: React.FC<DraftBriefTabProps> = ({
   const [draftValue, setDraftValue] = useState('');
   const [expandedQuoteId, setExpandedQuoteId] = useState<string | null>(null);
   const rowRefs = useRef<Record<string, HTMLDivElement | null>>({});
-
-  // Backend brief fields are authoritative when the API supplied them. The overlay only
-  // substitutes a value for an unambiguous accepted reply change and otherwise flags staleness.
-  const briefFieldRows: BriefFieldOverlay[] =
-    analysisOverlay && analysisOverlay.briefFields.length > 0
-      ? analysisOverlay.briefFields
-      : mapBackendBriefFields(briefFields).map((field) => ({
-          ...field,
-          originalValue: field.value,
-          originalConfirmed: field.confirmed,
-          provenance: 'backend' as const,
-          replyQuote: null,
-          acceptedEntryId: null,
-        }));
-
-  // Backend-verified contradictions. Rendered only when the backend supplied them; the local
-  // verifier never detects contradictions, so offline/demo mode must not imply a backend check.
-  const contradictionSection = (
-    <ContradictionReview
-      contradictions={backendContradictions}
-      items={backendItems}
-      questions={backendQuestions}
-      reviews={contradictionReviews}
-      onToggleReview={onToggleContradictionReview ?? (() => {})}
-      onOpenQuestion={onOpenContradictionQuestion}
-      affectedIds={analysisOverlay?.affectedContradictionIds ?? []}
-    />
-  );
-
-  const historySection = (
-    <ChangeHistory
-      entries={changeHistory}
-      onOpenReplyMerger={onOpenReplyMerger}
-      onFocusItem={onSelectItem}
-    />
-  );
 
   useEffect(() => {
     if (!activeItemId) return;
@@ -172,10 +135,7 @@ export const DraftBriefTab: React.FC<DraftBriefTabProps> = ({
 
   const startEditing = (item: BriefItem) => {
     setEditingId(item.id);
-    // A missing item has no editable requirement value yet: its display shows the backend's
-    // gap statement (or the "To be confirmed" sentinel after being cleared), which is
-    // provenance rather than a value to edit. Editing therefore starts from a blank input.
-    setDraftValue(item.status === 'missing' ? '' : item.value);
+    setDraftValue(item.value === 'To be confirmed' ? '' : item.value);
   };
 
   const commitEdit = (item: BriefItem) => {
@@ -184,11 +144,88 @@ export const DraftBriefTab: React.FC<DraftBriefTabProps> = ({
     setEditingId(null);
   };
 
-  if (filteredItems.length === 0) {
-    return (
-      <div className="space-y-4">
-        {contradictionSection}
-        {historySection}
+  return (
+    <div className="space-y-4">
+      {contradictions.length > 0 && (
+        <div
+          role="alert"
+          className="rounded-xl border p-3.5 space-y-2.5"
+          style={{
+            backgroundColor: 'var(--status-unclear-bg)',
+            borderColor: 'var(--status-unclear-border)',
+            color: 'var(--status-unclear-fg)',
+          }}
+        >
+          <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider">
+            <AlertTriangle className="w-4 h-4 shrink-0" aria-hidden />
+            <span>
+              {contradictions.length}{' '}
+              {contradictions.length === 1 ? 'Contradiction Detected' : 'Contradictions Detected'}
+            </span>
+          </div>
+          <div className="space-y-2">
+            {contradictions.map((c) => (
+              <div
+                key={c.id}
+                className="rounded-lg border p-2.5 space-y-1.5"
+                style={{
+                  backgroundColor: 'var(--bg-surface)',
+                  borderColor: 'var(--status-unclear-border)',
+                }}
+              >
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span
+                    className="inline-flex items-center gap-1 text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full border"
+                    style={{
+                      backgroundColor: 'var(--status-unclear-bg)',
+                      borderColor: 'var(--status-unclear-border)',
+                      color: 'var(--status-unclear-fg)',
+                    }}
+                  >
+                    {formatContradictionType(c.type)}
+                  </span>
+                  {c.item_ids && c.item_ids.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => onSelectItem(c.item_ids[0])}
+                      className="text-[11px] font-semibold underline underline-offset-2 cursor-pointer"
+                      style={{ color: 'var(--accent-indigo)' }}
+                    >
+                      Highlight statement
+                    </button>
+                  )}
+                </div>
+                <p className="text-xs font-semibold leading-relaxed" style={{ color: 'var(--ink-primary)' }}>
+                  {c.description}
+                </p>
+                {c.quotes && c.quotes.length > 0 && (
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span className="text-[11px] font-semibold" style={{ color: 'var(--ink-muted)' }}>
+                      Supporting quotes:
+                    </span>
+                    {c.quotes.map((q, idx) => (
+                      <span
+                        key={`${c.id}-q-${idx}`}
+                        className="inline-flex items-center gap-1 text-[11px] font-medium px-2 py-0.5 rounded-md border"
+                        style={{
+                          backgroundColor: 'var(--status-unclear-bg)',
+                          borderColor: 'var(--status-unclear-border)',
+                          color: 'var(--status-unclear-fg)',
+                        }}
+                      >
+                        <Quote className="w-2.5 h-2.5 shrink-0" aria-hidden />
+                        “{q}”
+                      </span>
+                    ))}
+                  </div>
+                )}
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {filteredItems.length === 0 && (
         <div
           className="rounded-xl border p-6 text-center text-sm"
           style={{
@@ -198,174 +235,6 @@ export const DraftBriefTab: React.FC<DraftBriefTabProps> = ({
           }}
         >
           No items match this status filter.
-        </div>
-      </div>
-    );
-  }
-
-  return (
-    <div className="space-y-4">
-      {contradictionSection}
-      {historySection}
-
-      {briefFieldRows.length > 0 && (
-        <div
-          className="rounded-xl border overflow-hidden"
-          style={{ borderColor: 'var(--border-subtle)' }}
-        >
-          <div
-            className="px-3.5 py-2 border-b flex items-center justify-between gap-2"
-            style={{
-              backgroundColor: 'var(--bg-subtle)',
-              borderColor: 'var(--border-subtle)',
-            }}
-          >
-            <h3
-              className="text-[11px] font-bold uppercase tracking-[0.12em]"
-              style={{ color: 'var(--ink-muted)' }}
-            >
-              Brief fields (from API)
-            </h3>
-            <span className="text-[11px] font-medium" style={{ color: 'var(--ink-muted)' }}>
-              {briefFieldRows.filter((f) => f.confirmed).length}/{briefFieldRows.length} confirmed
-            </span>
-          </div>
-
-          {analysisOverlay?.hasAcceptedChanges && (
-            <div
-              className="px-3.5 py-2 border-b text-[11px] leading-relaxed"
-              style={{
-                backgroundColor: 'var(--status-unclear-bg)',
-                borderColor: 'var(--status-unclear-border)',
-                color: 'var(--status-unclear-fg)',
-              }}
-            >
-              <strong>Original analysis plus local reply decisions.</strong> Fields marked
-              “Accepted reply” use a proposal the user accepted; they are not a fresh backend
-              verification. Re-analyse to refresh brief fields, contradictions and metrics.
-              {analysisOverlay.hasUnmappedAcceptedChange && (
-                <>
-                  {' '}
-                  At least one accepted change has no unambiguous brief-field link, so the
-                  original value below is deliberately left unchanged.
-                </>
-              )}
-            </div>
-          )}
-          <ul className="divide-y" style={{ borderColor: 'var(--border-subtle)' }}>
-            {briefFieldRows.map((field) => (
-              <li
-                key={field.key}
-                className="px-3.5 py-2.5 flex flex-wrap items-start justify-between gap-x-3 gap-y-1"
-                style={{ backgroundColor: 'var(--bg-surface)' }}
-              >
-                <div className="min-w-0 flex-1">
-                  <div
-                    className="text-[11px] font-bold uppercase tracking-[0.1em]"
-                    style={{ color: 'var(--ink-muted)' }}
-                  >
-                    {field.label}
-                  </div>
-                  <div
-                    className="text-sm font-medium leading-snug"
-                    style={{
-                      color:
-                        field.provenance === 'stale-ambiguous'
-                          ? 'var(--status-unclear-fg)'
-                          : field.confirmed
-                          ? 'var(--ink-primary)'
-                          : 'var(--status-missing-fg)',
-                    }}
-                  >
-                    {field.value}
-                  </div>
-
-                  {field.provenance === 'accepted-reply' && field.originalValue !== field.value && (
-                    <div className="text-[11px] mt-0.5" style={{ color: 'var(--ink-muted)' }}>
-                      Original analysis: “{field.originalValue}”
-                    </div>
-                  )}
-
-                  {field.provenance === 'stale-ambiguous' && (
-                    <div className="text-[11px] mt-0.5" style={{ color: 'var(--status-unclear-fg)' }}>
-                      Not updated by the accepted reply — this field maps to multiple items or
-                      changes. Re-analyse to refresh it.
-                    </div>
-                  )}
-
-                  {field.provenance === 'accepted-reply' && field.replyQuote && (
-                    <div
-                      className="text-[11px] mt-1 flex items-start gap-1.5"
-                      style={{ color: 'var(--accent-indigo)' }}
-                    >
-                      <Quote className="w-3 h-3 mt-0.5 shrink-0" aria-hidden />
-                      <span>Client reply: “{field.replyQuote}”</span>
-                    </div>
-                  )}
-                  {field.quotes.length > 0 && (
-                    <div className="mt-1 flex flex-wrap gap-1.5">
-                      {field.quotes.map((q, i) => (
-                        <span
-                          key={`${field.key}-q${i}`}
-                          className="inline-flex items-center gap-1 text-[11px] px-2 py-0.5 rounded-md border max-w-full"
-                          style={{
-                            backgroundColor: 'var(--bg-subtle)',
-                            borderColor: 'var(--border-strong)',
-                            color: 'var(--ink-secondary)',
-                          }}
-                        >
-                          <Quote className="w-3 h-3 shrink-0" aria-hidden />
-                          <span className="truncate">“{q}”</span>
-                        </span>
-                      ))}
-                    </div>
-                  )}
-                </div>
-                {field.provenance === 'accepted-reply' ? (
-                  <span
-                    title="Locally accepted from a verified client reply. Not re-verified by a fresh analysis."
-                    className="inline-flex items-center font-semibold rounded-full border text-xs px-2.5 py-0.5 select-none shrink-0"
-                    style={{
-                      color: 'var(--accent-indigo)',
-                      backgroundColor: 'var(--accent-indigo-soft)',
-                      borderColor: 'var(--accent-indigo)',
-                    }}
-                  >
-                    Accepted reply
-                  </span>
-                ) : field.provenance === 'stale-ambiguous' ? (
-                  <span
-                    title="The accepted reply could not be applied unambiguously. The original analysis value is shown."
-                    className="inline-flex items-center font-semibold rounded-full border text-xs px-2.5 py-0.5 select-none shrink-0"
-                    style={{
-                      color: 'var(--status-unclear-fg)',
-                      backgroundColor: 'var(--status-unclear-bg)',
-                      borderColor: 'var(--status-unclear-border)',
-                    }}
-                  >
-                    Re-analysis needed
-                  </span>
-                ) : (
-                  <span
-                    className="inline-flex items-center font-semibold rounded-full border text-xs px-2.5 py-0.5 select-none shrink-0"
-                    style={{
-                      color: field.confirmed
-                        ? 'var(--status-confirmed-fg)'
-                        : 'var(--status-missing-fg)',
-                      backgroundColor: field.confirmed
-                        ? 'var(--status-confirmed-bg)'
-                        : 'var(--status-missing-bg)',
-                      borderColor: field.confirmed
-                        ? 'var(--status-confirmed-border)'
-                        : 'var(--status-missing-border)',
-                    }}
-                  >
-                    {field.confirmed ? 'Confirmed' : 'To be confirmed'}
-                  </span>
-                )}
-              </li>
-            ))}
-          </ul>
         </div>
       )}
 
@@ -399,8 +268,12 @@ export const DraftBriefTab: React.FC<DraftBriefTabProps> = ({
                 const isActive = activeItemId === item.id || hoveredItemId === item.id;
                 const isEditing = editingId === item.id;
                 const isExpanded = expandedQuoteId === item.id;
+                const itemContradictions = getItemContradictions(item, contradictions);
+                const hasConflict = itemContradictions.length > 0;
                 const isLockedMissing =
-                  item.status === 'missing' && !item.edited_by_user;
+                  item.status === 'missing' &&
+                  item.value === 'To be confirmed' &&
+                  !item.edited_by_user;
 
                 return (
                   <div
@@ -419,9 +292,15 @@ export const DraftBriefTab: React.FC<DraftBriefTabProps> = ({
                         ? 'var(--accent-indigo-soft)'
                         : item.hallucination_caught
                         ? 'var(--status-missing-bg)'
+                        : hasConflict
+                        ? 'color-mix(in srgb, var(--status-unclear-bg) 45%, var(--bg-surface))'
                         : 'var(--bg-surface)',
                       borderColor: 'var(--border-subtle)',
-                      boxShadow: isActive ? 'inset 3px 0 0 var(--accent-indigo)' : 'none',
+                      boxShadow: isActive
+                        ? 'inset 3px 0 0 var(--accent-indigo)'
+                        : hasConflict
+                        ? 'inset 3px 0 0 var(--status-unclear-fg)'
+                        : 'none',
                     }}
                   >
                     {isEditing ? (
@@ -487,7 +366,7 @@ export const DraftBriefTab: React.FC<DraftBriefTabProps> = ({
                               />
                             )}
                             <span
-                              className={`text-[14px] font-semibold leading-snug truncate ${
+                              className={`text-[14px] font-semibold leading-snug break-words ${
                                 isLockedMissing ? 'italic' : ''
                               }`}
                               style={{
@@ -511,7 +390,7 @@ export const DraftBriefTab: React.FC<DraftBriefTabProps> = ({
 
                         {/* Right cluster: Adjacent Quote Chip + Edited badge + Hover Pencil */}
                         <div
-                          className="flex items-center gap-1.5 shrink-0"
+                          className="flex flex-wrap items-center gap-1.5 shrink-0"
                           onClick={(e) => e.stopPropagation()}
                         >
                           {item.hallucination_caught && (
@@ -525,6 +404,36 @@ export const DraftBriefTab: React.FC<DraftBriefTabProps> = ({
                               title={`Rejected AI quote: "${item.rejected_quote}"`}
                             >
                               quote not found in source
+                            </span>
+                          )}
+
+                          {hasConflict && (
+                            <span
+                              className="inline-flex items-center gap-1 text-[11px] font-semibold px-2 py-0.5 rounded-md border"
+                              style={{
+                                backgroundColor: 'var(--status-unclear-bg)',
+                                borderColor: 'var(--status-unclear-border)',
+                                color: 'var(--status-unclear-fg)',
+                              }}
+                              title={itemContradictions.map((c) => c.description).join(' ')}
+                            >
+                              <AlertTriangle className="w-3 h-3 shrink-0" aria-hidden />
+                              Conflict
+                            </span>
+                          )}
+
+                          {item.reply_quote && (
+                            <span
+                              title={`Client reply quote: "${item.reply_quote}"`}
+                              className="inline-flex items-center gap-1 text-[11px] font-medium px-2 py-0.5 rounded-md border max-w-[190px]"
+                              style={{
+                                backgroundColor: 'var(--status-confirmed-bg)',
+                                borderColor: 'var(--status-confirmed-border)',
+                                color: 'var(--status-confirmed-fg)',
+                              }}
+                            >
+                              <Reply className="w-3 h-3 shrink-0" aria-hidden />
+                              <span className="truncate">“{item.reply_quote}”</span>
                             </span>
                           )}
 
@@ -609,6 +518,23 @@ export const DraftBriefTab: React.FC<DraftBriefTabProps> = ({
                       >
                         <Quote className="w-3.5 h-3.5 mt-0.5 shrink-0" aria-hidden />
                         <span>Full cited quote: “{item.source_quote}”</span>
+                      </div>
+                    )}
+
+                    {/* Inline Contradiction Explanation on Conflicting Rows */}
+                    {hasConflict && !isEditing && (
+                      <div
+                        className="mt-2 pt-2 border-t text-xs space-y-1"
+                        style={{
+                          borderColor: 'var(--status-unclear-border)',
+                          color: 'var(--status-unclear-fg)',
+                        }}
+                      >
+                        {itemContradictions.map((c) => (
+                          <p key={`${item.id}-${c.id}`} className="leading-snug">
+                            <span className="font-semibold">Why this conflicts:</span> {c.description}
+                          </p>
+                        ))}
                       </div>
                     )}
                   </div>

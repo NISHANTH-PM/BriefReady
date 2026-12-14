@@ -7,6 +7,8 @@ import json
 import time
 from dataclasses import dataclass, field
 
+import httpx
+
 from app.llm_client import BaseLLMClient, MockLLMClient
 from app.rules_extractor import extract_claims_with_rules
 from app.sanitiser import SanitisedInput
@@ -25,6 +27,20 @@ class VerificationRunResult:
     retry_history: list[dict[str, object]] = field(default_factory=list)
     mode: str = "mock"
     fallback_reason: str | None = None
+
+
+def format_llm_fallback_reason(exc: Exception) -> str:
+    """Return a concise, secret-safe explanation for an LLM failure triggering rules fallback."""
+    if isinstance(exc, httpx.HTTPStatusError) and exc.response is not None:
+        code = exc.response.status_code
+        if code == 429:
+            return f"HTTPStatusError (429): Upstream LLM rate limit reached; used deterministic rules fallback."
+        if code in {401, 403}:
+            return f"HTTPStatusError ({code}): Upstream LLM authentication failed; check LLM_API_KEY."
+        return f"HTTPStatusError ({code}): Upstream LLM returned an error; used deterministic rules fallback."
+    if isinstance(exc, httpx.TimeoutException):
+        return f"{type(exc).__name__}: Upstream LLM timed out; used deterministic rules fallback."
+    return f"{type(exc).__name__}: {str(exc)[:120]}"
 
 
 def compute_error_set_hash(failing: list[tuple[ProposedItem, list[str]]]) -> str:
@@ -166,7 +182,7 @@ def run_verification_pipeline(
         tokens_used = int(getattr(exc, "token_usage", 0) or 0)
         validation_diagnostics = list(getattr(exc, "diagnostics", []))
         mode = "rules_fallback"
-        fallback_reason = f"{type(exc).__name__}: {str(exc)[:120]}"
+        fallback_reason = format_llm_fallback_reason(exc)
         collected_errors.append("LLM_FALLBACK_TO_RULES")
     step_latencies_ms["extract"] = round((time.perf_counter() - t_extract) * 1000.0, 2)
 
