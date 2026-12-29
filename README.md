@@ -1,279 +1,302 @@
 # BriefReady
 
-**BriefReady** turns vague, unstructured client requests into honest, editable project briefs proven by exact verbatim quotes from the client's message.
+**Turn client conversations into clear, evidence-backed project briefs.**
 
-> **Core Principle:** *"LLMs propose, deterministic code decides."*  
-> Nothing is ever assumed or marked `Confirmed` without deterministic verification or explicit user acceptance.
+[![Live demo](https://img.shields.io/badge/Live%20Demo-Open%20BriefReady-6f4b32)](https://briefready-react-preview.vercel.app/)
+[![Frontend](https://img.shields.io/badge/Frontend-React%20%2B%20TypeScript-3178c6)](#technology-stack)
+[![Backend](https://img.shields.io/badge/Backend-FastAPI-009688)](#technology-stack)
+
+**Live demo:** https://briefready-react-preview.vercel.app/  
+**Repository:** https://github.com/NISHANTH-PM/BriefReady
+
+BriefReady helps teams turn vague or unstructured client requests into an editable project brief, identify contradictions and missing information, and handle follow-up replies without silently changing agreed requirements.
+
+> **Core principle: LLMs propose; deterministic code verifies; people decide.**
+
+The system preserves evidence from the client's original wording. A proposed requirement is not treated as confirmed merely because a model generated it, and reply-driven changes require an explicit human decision.
 
 ---
 
-## Repository Structure
+## The problem
+
+Client requirements often arrive through informal messages and contain ambiguity, missing details, or conflicting expectations. Teams can overlook these gaps, make assumptions, and lose track of what changed after a client responds.
+
+BriefReady provides a structured workflow for understanding the request, asking better questions, and keeping the resulting brief traceable to the source conversation.
+
+## Key capabilities
+
+### 1. Evidence-backed brief generation
+- Extracts candidate requirements from unstructured client messages.
+- Organises the information into an editable project brief.
+- Preserves verbatim source quotes and evidence for extracted claims.
+- Distinguishes confirmed, unclear, and missing information.
+- Identifies missing project details and produces prioritised clarification questions.
+
+### 2. Contradiction and gap review
+- Detects potential conflicts in requirements, including scope, deadlines, budgets, and platforms.
+- Displays the contradiction description and available supporting quotes.
+- Shows linked requirements when the backend supplies resolvable links.
+- Makes the absence of linked requirements explicit rather than inventing a relationship.
+- Allows users to review and acknowledge contradictions.
+
+### 3. Client communication
+- Generates a client-facing summary from the brief.
+- Supports WhatsApp, SMS, and email sharing.
+- Allows users to select clarification questions and prepare a separate questions message.
+- Supports different message tones.
+
+### 4. Client reply intelligence
+- Analyses a client's follow-up reply against the existing requirements and open questions.
+- Returns proposed updates with evidence from the reply.
+- Separates accepted, rejected, and pending decisions in change history.
+- Does not silently apply proposed changes; the user decides what is accepted.
+
+### 5. Draft persistence
+- Saves analysed drafts and backend analysis data in browser local storage.
+- Restores the brief, questions, checklist, contradiction review state, and reply-decision history when available.
+- Keeps older drafts usable when newer persisted fields are absent or invalid.
+
+---
+
+## How it works
+
+1. **Submit a client request.** The user provides the original message.
+2. **Extract candidate requirements.** The backend uses an LLM provider or deterministic fallback to identify claims and evidence.
+3. **Verify the evidence.** Deterministic checks validate source quotes, offsets, numbers, dates, and vague terms. Unsupported or unresolved claims are not promoted to confirmed facts.
+4. **Review the brief.** The application presents requirements, missing information, clarification questions, and detected contradictions.
+5. **Prepare client communication.** The user can share a client summary or a selected set of questions.
+6. **Analyse the client's reply.** The backend proposes evidence-backed updates.
+7. **Make the decision.** The user accepts or rejects each proposed change. Decisions are recorded in the change history.
+
+## Technology stack
+
+| Layer | Technologies |
+| --- | --- |
+| Frontend | React 19, TypeScript, Vite, Tailwind CSS 4 |
+| Backend | Python, FastAPI, Pydantic |
+| LLM integration | OpenAI-compatible provider clients; configured provider chain supports Groq and NVIDIA NIM |
+| Deterministic processing | Rules-based extraction/fallback, quote and offset validation, gap analysis, contradiction checks |
+| Frontend testing | Vitest |
+| Backend testing | pytest |
+| Deployment configuration | Vercel frontend configuration and FastAPI backend deployment |
+
+The configured provider and model can vary by deployment environment. The application also supports deterministic fallback when provider calls fail. The health endpoint reports configuration; it does not prove that a provider is reachable.
+
+## Architecture
+
+```text
+                    ┌────────────────────────────┐
+                    │       React frontend       │
+                    │ Brief editor · Questions   │
+                    │ Contradictions · Reply log │
+                    └─────────────┬──────────────┘
+                                  │ /api/*
+                                  ▼
+                    ┌────────────────────────────┐
+                    │       FastAPI backend      │
+                    │                            │
+                    │  Input sanitisation        │
+                    │          │                 │
+                    │  LLM proposal extraction   │
+                    │          │                 │
+                    │  Deterministic validation  │
+                    │          │                 │
+                    │  Gap / contradiction scan  │
+                    │          │                 │
+                    │  Brief and reply response  │
+                    └─────────────┬──────────────┘
+                                  │
+                       Provider or rules fallback
+```
+
+The frontend calls the backend through the `/api` routes. The React Vercel configuration contains a rewrite to the configured backend origin. The backend owns extraction, verification, gap analysis, contradiction detection, and reply-update proposals. The frontend manages editing, review decisions, communication, and local draft persistence.
+
+## Repository layout
 
 ```text
 BriefReady/
-├── .github/
-│   └── workflows/
-│       └── backend-ci.yml      # Runs pytest on PRs targeting main/master
-├── frontend/
-│   ├── src/                    # Canonical React product frontend
-│   ├── vercel.json             # Same-origin API rewrite for the React project
-│   └── package.json
-├── Round1/
-│   ├── index.html              # Separate legacy Round 1 static frontend
-│   ├── questionUtils.js        # Deterministic question selection & message building
-│   └── shareLinks.js           # WhatsApp, SMS, and Email share-link builders
-└── backend/
-    ├── app/
-    │   ├── main.py             # FastAPI app, CORS, IP rate limiting, API routes
-    │   ├── schemas.py          # Strict Pydantic v2 request/response & internal models
-    │   ├── sanitiser.py        # 8,000-char limit, control-char stripping, untrusted-data wrapper
-    │   ├── llm_client.py       # Groq-primary/NIM-secondary provider clients and bounded retries
-    │   ├── rules_extractor.py  # Deterministic regex/rules extractor & fallback engine
-    │   ├── validators.py       # Fuzzy+exact quote/offset check, number/date & vague-term guardrails
-    │   ├── state_machine.py    # Bounded orchestrator (max 2 retries, rules fallback, loop break)
-    │   ├── gap_finder.py       # Project-type-aware gap checker, contradictions, confidence/readiness
-    │   ├── renderer.py         # "To be confirmed" brief builder, checklist, guidance, Must/Nice questions
-    │   ├── composer.py         # WhatsApp, SMS, and Email message composer (Confirmed-only recap)
-    │   └── reply_merger.py     # Sentence-level verification for follow-up client replies
-    ├── data/
-    │   ├── gap_taxonomy.json   # Fixed 7-category website completeness checklist
-    │   └── vague_terms.json    # Subjective, timeline, Hinglish, and relative-date terms
-    ├── tests/
-    │   ├── eval_dataset.json   # 18 test cases (happy path, vague, contradictions, injections)
-    │   ├── test_validators.py  # Unit & API integration tests
-    │   ├── test_part_a.py      # Part A reliability, fuzzy match, rules, composer & guidance tests
-    │   ├── test_benchmark.py   # Versioned mock/live benchmark integrity tests
-    │   └── live_benchmark.py   # Legacy live benchmark; not the Round 3 report
-    ├── .env.example
-    └── requirements.txt
+├── frontend/       # Canonical React application
+│   ├── src/
+│   ├── package.json
+│   └── vercel.json
+├── backend/        # FastAPI application, data, tests, evaluation
+│   ├── app/
+│   ├── data/
+│   ├── evaluation/
+│   ├── tests/
+│   ├── .env.example
+│   └── requirements.txt
+├── Round1/         # Separate legacy Round 1 static frontend
+└── README.md
 ```
 
----
+The React application in `frontend/` is the canonical Round 3 frontend. `Round1/` is retained as a separate earlier frontend and is not the current React workflow.
 
-## How the Verification Pipeline Works
+## Run locally
 
-1. **Input Sanitisation (`app/sanitiser.py`)**
-   - Enforces a strict `8,000`-character limit and rejects empty payloads.
-   - Strips ASCII control characters and invisible/bidi Unicode characters.
-   - Escapes inner delimiter breakouts and wraps untrusted text inside `<client_request_data>...</client_request_data>` with a fixed system prompt treating the contents strictly as data.
+### Prerequisites
+- Node.js and npm
+- Python 3.10+ (use a version compatible with the dependencies in `backend/requirements.txt`)
+- An API key for a supported provider if you want to run live LLM-backed analysis
 
-2. **Proposal Extraction (`app/llm_client.py`)**
-   - Extracts candidate claims labeled `Confirmed`, `Unclear`, or `Missing` (`quote: null` for `Missing`).
-   - Supports deterministic mock mode, Groq-primary/NIM-secondary failover, and a legacy Gemini path.
+### 1. Start the backend
 
-3. **Deterministic Validation & Temp-0 Claim Checking (`app/validators.py`)**
-   - Verifies exact verbatim substring presence (`quote in clean_text`) and computes `(start_offset, end_offset)` in Python (`QUOTE_NOT_FOUND` on failure).
-   - Verifies all numbers, currency units, and dates/months in the claim appear in the quote (`NUMBER_MISMATCH`).
-   - Forces any quote containing vague/subjective terms (`vague_terms.json`) or unresolved relative dates (e.g., `"next Tuesday"`) to `Unclear` (`VAGUE_TERM_CONFIRMED`).
-   - Routes `Confirmed` items that pass regex checks to a narrow `temperature=0` `YES/NO` Claim Checker (`CLAIM_NOT_SUPPORTED` on `NO`).
-
-4. **Bounded State Machine (`app/state_machine.py`)**
-   - **Hard cap:** Maximum `2` retry rounds, plus per-request token (`MAX_TOKENS_PER_REQUEST`) and time (`MAX_TIME_SECONDS`) budgets.
-   - **Failed-items-only retries:** Only failed items and their error codes are sent back to the extractor—never the full payload.
-   - **No-progress detection:** Computes a deterministic SHA-256 hash of `(item_id, error_code)` pairs; if the hash repeats, the loop breaks immediately.
-   - **Safe degradation:** Never upgrades a retried item to `Confirmed`. Unresolved items go to `rejected_claims` (or `Unclear` when only `VAGUE_TERM_CONFIRMED` applies with a valid quote).
-
-5. **Gap Analysis, Contradictions & Rendering (`app/gap_finder.py`, `app/renderer.py`)**
-   - Emits `Missing` items for unmentioned categories in `data/gap_taxonomy.json` (`pages`, `features`, `content_owner`, `deadline`, `budget`, `definition_of_done`, `platform`).
-   - Flags deterministic contradictions (e.g., `"simple"` / `"1-page"` scope paired with `>= 5` features and/or tight deadlines, or conflicting budgets, deadlines, or platforms).
-   - Computes deterministic metrics:
-     - `confidence_score = round((verified_quotes / total_proposed_quotes) * 100, 1)`
-     - `readiness_score = round((confirmed_items / total_items) * 100)`
-   - Defaults every unconfirmed brief field to `"To be confirmed"` and ranks clarification questions (`must` before `nice`).
-
-6. **Follow-Up Reply Merging (`app/reply_merger.py`)**
-   - Splits client replies into exact character-offset sentences, verifies proposed updates verbatim against those sentences, keeps vague replies as `Unclear`, and returns `proposed_updates` without mutating existing `items` until the user explicitly accepts.
-
-Provider metadata uses `mode: "llm"` for provider-only analysis, `"mixed"` when deterministic
-rules supplement provider output, `"rules_fallback"` when rules produce the full extraction,
-and `"mock"` for offline mock execution. `rules_supplemented` is separate from the
-whole-request `rules_fallback_used` flag.
-
----
-
-## API Endpoints
-
-| Method | Path | Description |
-| --- | --- | --- |
-| `GET` | `/api/health` | Service health, provider configuration state, and active model configuration |
-| `POST` | `/api/analyze` | Runs the full verification pipeline on `{"text": "..."}` |
-| `POST` | `/api/merge-reply` | Verifies `{"items": [...], "reply": "..."}` against exact reply sentences |
-
-Both `POST` endpoints enforce in-memory per-IP rate limiting (`429 Too Many Requests` when exceeded) and emit privacy-safe structured JSON logs (latencies, token usage, retry rounds, and error codes—never raw client text or quotes).
-
----
-
-## Local Development & Testing
-
-### 1. Setup
+From the repository root:
 
 ```bash
 cd backend
 python -m venv .venv
 ```
 
-Activate the virtual environment:
-- **Windows (PowerShell):** `.\.venv\Scripts\Activate.ps1`
-- **macOS / Linux:** `source .venv/bin/activate`
+Activate the environment:
 
-Install dependencies and configure environment variables:
+**Windows PowerShell**
+```powershell
+.\.venv\Scripts\Activate.ps1
+```
+
+**macOS / Linux**
+```bash
+source .venv/bin/activate
+```
+
+Install dependencies and create the local environment file:
 
 ```bash
 pip install -r requirements.txt
 cp .env.example .env
 ```
 
-> Offline mode: the backend defaults to mock mode when `MOCK_LLM` is unset. The checked-in
-> `backend/.env.example` deliberately sets `MOCK_LLM=false`; its placeholder keys are not
-> credentials. Set `MOCK_LLM=true` for a key-free local run.
-> CI (`.github/workflows/backend-ci.yml`) runs the suite with `MOCK_LLM=true`.
+For a key-free local run, set mock mode in `backend/.env`:
 
-#### Provider configuration (live mode)
+```dotenv
+MOCK_LLM=true
+```
 
-Live extraction uses an explicit ordered provider chain: **Groq primary → NVIDIA NIM
-secondary → deterministic rules fallback**. `NIM_API_KEY` is optional; when it is absent
-the secondary is disabled and provider failure goes straight to rules.
+To use live provider calls, set `MOCK_LLM=false` and configure the provider variables described below. Do not commit `.env` or expose API keys.
 
-| Variable | Purpose |
-| --- | --- |
-| `LLM_PRIMARY_PROVIDER` | `groq` (default) or `nim`. |
-| `LLM_SECONDARY_PROVIDER` | `nim` (default for a Groq primary), `groq`, or `none`. |
-| `GROQ_API_KEY` / `GROQ_BASE_URL` / `GROQ_EXTRACTOR_MODEL` / `GROQ_CHECKER_MODEL` | Independently configured Groq endpoint and models. |
-| `NIM_API_KEY` / `NIM_BASE_URL` / `NIM_EXTRACTOR_MODEL` / `NIM_CHECKER_MODEL` | Independently configured NVIDIA NIM endpoint and models. |
-
-**Precedence:** prefixed `GROQ_*`/`NIM_*` values win over the legacy single-provider
-aliases (`LLM_API_KEY`, `LLM_BASE_URL`, `EXTRACTOR_MODEL`, `CHECKER_MODEL`); legacy
-aliases apply to the **primary provider only** and never to the secondary. Missing
-fields fall back to documented provider defaults. In live mode a missing primary API
-key fails startup/request validation with an error naming the required variable —
-NIM is never selected as a silent primary. A legacy `LLM_BASE_URL` pointing at NVIDIA
-NIM while the primary is Groq is rejected with a migration hint; set
-`LLM_PRIMARY_PROVIDER=nim` explicitly. `LLM_PROVIDER=gemini` keeps the legacy Gemini
-path and bypasses the Groq/NIM chain.
-
-Per call, Groq is tried first. Rate limits, 5xx responses, timeouts, and transport
-errors are retried a bounded number of times by that provider, then NIM is attempted;
-401/403 are not retried on Groq and switch immediately. If both providers fail, a
-structured `ProviderFailoverError` carries provider attempts (no credentials or URLs)
-to the existing pipeline, which falls back to rules. Deterministic quote validation,
-grounding, and no-upgrade-on-retry rules still run after any provider response.
-
-Analysis metadata reports the configured primary/secondary providers, the provider
-that actually succeeded (or `rules` after extraction failure), and sanitized provider
-attempt outcomes, HTTP status, latency, and token usage. Failed calls contribute any
-reported token usage to the request total. Reply merging reports equivalent operation
-metadata. The health endpoint reports configuration only; `reachability` remains
-`unknown` because health checks never call providers. Credentials, URLs, prompts, and
-client text are not included in observability metadata.
-
-### 2. Run the API Server
+Start the API:
 
 ```bash
-cd backend
 uvicorn app.main:app --reload --port 8000
 ```
 
-Interactive API docs are available at `http://localhost:8000/docs`.
+The API is available at `http://localhost:8000`; interactive documentation is at `http://localhost:8000/docs`.
 
-### 3. Run Unit Tests & Benchmark
+### 2. Start the frontend
 
-```bash
-cd backend
-pytest -v -s
-```
-
-In offline `MOCK_LLM=true` / rules mode the whole suite runs without any API key.
-The former `tests/test_benchmark.py` simulated numbers are withdrawn: its baseline
-deliberately injected failures and was not a fair comparator. Use the Round 3
-evaluation command below. Mock timing is local deterministic execution, not provider
-latency or model accuracy.
-
-The older `backend/tests/live_benchmark.py` is retained for compatibility and is not the
-Round 3 report. Use `python -m evaluation.run` for the versioned benchmark. Its per-case
-execution mode distinguishes provider-only (`live_llm`), mixed provider/rules (`mixed`),
-whole-request deterministic fallback (`rules_fallback`), and mock output.
-
-#### Round 3 evaluation benchmark
-
-Run the reproducible, no-network suite (18 brief cases and 11 reply cases):
+In a second terminal, from the repository root:
 
 ```bash
-cd backend
-python -m evaluation.run --mode mock --output-dir evaluation/results
+cd frontend
+npm install
+npm run dev
 ```
 
-The command writes timestamped JSON and Markdown reports. JSON retains case IDs,
-expected labels, predictions, provenance checks, execution modes, outcomes, and
-available telemetry, but omits input/reply text and credentials. The report includes
-a concise `readme_summary`.
+Vite prints the local development URL in the terminal. Configure the frontend API base using the environment variable supported by the frontend configuration when running outside the deployed same-origin setup. For local development, point it to the backend origin, for example `http://localhost:8000`, if the local proxy is not being used.
 
-To explicitly run against the provider configured for the backend:
+### 3. Build the frontend
 
 ```bash
-cd backend
-python -m evaluation.run --mode live --output-dir evaluation/results
+cd frontend
+npm run build
 ```
 
-Live mode makes provider calls for both the current pipeline and baseline; the current
-pipeline may also make claim-check and retry calls and can incur provider costs.
-Configure the provider as described above before running.
+The production build is written to `frontend/dist/`.
 
-Live results record provider/model, timestamp, benchmark version, Git revision,
-worktree state, and an evaluation-input hash. `VALID` means every observation was
-provider-only; `DEGRADED` means an observation was mixed, fell back, or failed;
-`INVALID` means no provider-backed observation occurred. This status is a run-integrity
-classification, not a quality score. Mock, mixed, and whole-request rules-fallback
-populations are separate and are never presented as provider-only.
+## Environment variables
 
-Metrics use explicit denominators; empty denominators are `null`/unavailable, not zero
-or 100%. Quote validity checks exact evidence grounding, not semantic entailment.
-Semantic false-`Confirmed` rate, input/output token split, and monetary cost remain
-unavailable without adjudicated claim labels or richer provider telemetry. No
-statistical significance is claimed. The single-call baseline uses the same public
-extractor operation, prompt, and model configuration, then the same deterministic
-quote validation and gap scoring; it skips claim checking and state-machine retries.
-Provider-internal retries and schema repairs may still occur and are counted when the
-configured client exposes attempt telemetry.
+Backend provider configuration is read from `backend/.env`. The checked-in `backend/.env.example` is a template and its placeholder values are not credentials.
 
-Run the evaluation integrity tests:
+| Variable | Purpose |
+| --- | --- |
+| `MOCK_LLM` | Enables deterministic mock mode when set to `true`. |
+| `LLM_PRIMARY_PROVIDER` | Selects the primary provider (`groq` or `nim`). |
+| `LLM_SECONDARY_PROVIDER` | Selects the secondary provider (`nim`, `groq`, or `none`). |
+| `GROQ_API_KEY` | Groq API credential. |
+| `GROQ_BASE_URL` | Optional Groq-compatible API base URL. |
+| `GROQ_EXTRACTOR_MODEL` | Groq extraction model. |
+| `GROQ_CHECKER_MODEL` | Groq claim-checking model. |
+| `NIM_API_KEY` | Optional NVIDIA NIM credential. |
+| `NIM_BASE_URL` | Optional NVIDIA NIM-compatible API base URL. |
+| `NIM_EXTRACTOR_MODEL` | NVIDIA NIM extraction model. |
+| `NIM_CHECKER_MODEL` | NVIDIA NIM claim-checking model. |
+
+The backend also supports legacy single-provider aliases documented in `backend/.env.example`. Provider precedence and defaults are defined in the backend configuration. Never place secrets in frontend environment variables that are exposed to the browser.
+
+## API overview
+
+| Method | Endpoint | Purpose |
+| --- | --- | --- |
+| `GET` | `/api/health` | Reports service and provider configuration state. |
+| `POST` | `/api/analyze` | Analyses a client request and returns the structured brief, evidence, questions, gaps, and related analysis data. |
+| `POST` | `/api/merge-reply` | Analyses a client reply and returns proposed requirement updates with evidence. |
+
+The backend's interactive API documentation is available at `/docs` when the service is running locally.
+
+## Testing
+
+### Frontend
 
 ```bash
-cd backend
-pytest -q tests/test_benchmark.py
-```
-
-#### Release verification commands
-
-Run these from the repository root. They use mocked/offline backend behavior and do not
-make provider calls:
-
-```powershell
-Set-Location frontend
+cd frontend
 npm test
 npx tsc -b
 npm run build
+```
 
-Set-Location ..\backend
+### Backend
+
+```bash
+cd backend
+MOCK_LLM=true python -m pytest -q
+```
+
+On Windows PowerShell:
+
+```powershell
+cd backend
 $env:MOCK_LLM = "true"
 python -m pytest -q
+```
+
+### Evaluation and benchmark integrity
+
+The repository includes a versioned evaluation suite. Run the deterministic, no-network benchmark from `backend/`:
+
+```bash
 python -m evaluation.run --mode mock --output-dir evaluation/results
 ```
 
-On macOS/Linux, set `MOCK_LLM=true` in the shell before running the backend commands.
-The benchmark command writes local reports under `backend/evaluation/results`; do not
-describe these mock results as live-provider accuracy, latency, or failover evidence.
+A live evaluation can be requested with:
 
-## Frontends and deployment
+```bash
+python -m evaluation.run --mode live --output-dir evaluation/results
+```
 
-The **React application in `frontend/` is the canonical Round 3 submission frontend**.
-Its `frontend/vercel.json` rewrites same-origin `/api/*` requests to the configured
-BriefReady backend. `Round1/` is a separate legacy static frontend and must not be
-mistaken for the current React workflow.
+Live mode makes provider calls and may incur API costs. Read the generated report's run-integrity status before interpreting its metrics.
 
-Repository configuration and `DEPLOY.md` identify the existing Vercel project
-`brief_ready_demo` as rooted at `Round1/`. No Vercel project-link metadata for
-`frontend/` is present in this repository, so the React frontend's remote project and
-deployment status are unverified. Keep the existing Round1 project intact; use a
-separate Vercel project rooted at `frontend/` for the canonical React deployment, with
-the React build output set to `dist`. Verify the deployed origin and API rewrite before
-claiming the React workflow is live.
+**Evaluation honesty:** mock and controlled-test results are not measurements of real-world LLM accuracy, production latency, or production reliability. A live run that uses mixed or deterministic fallback is not a provider-only benchmark. Quote validity measures whether evidence is grounded in the supplied text; it does not, by itself, prove semantic entailment. Metrics with no valid observations should be reported as unavailable, not as zero or 100%. No live quantitative accuracy claim is made in this README.
+
+## Screenshots
+
+Screenshots are not included in this repository section yet. Add genuine screenshots of the current React application here when they are available; do not use mockups as evidence of the running product.
+
+## Limitations and notes
+
+- LLM output can be incomplete or incorrect; deterministic checks reduce unsupported claims but do not guarantee semantic correctness.
+- Contradiction detection is rule-based and may miss subtle conflicts or flag cases that need human interpretation.
+- Contradiction review state and accepted/rejected reply decisions are maintained by the frontend; they are not a server-side collaborative audit log.
+- Draft persistence uses browser local storage. It is local to the browser and is not cloud synchronisation.
+- Provider availability, rate limits, and fallback behaviour can affect the analysis mode and response time.
+- The backend health endpoint reports configuration, not live provider reachability.
+- The live demo is a hosted deployment and may change independently of this repository. Verify current accessibility and behaviour before relying on it for a presentation.
+
+## Project links
+
+- **Live demo:** https://briefready-react-preview.vercel.app/
+- **Source code:** https://github.com/NISHANTH-PM/BriefReady
+
+---
+
+Built by **Team Sharanga**.
